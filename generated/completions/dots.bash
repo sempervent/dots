@@ -9,7 +9,7 @@ _dots_complete() {
   local cmd="${COMP_WORDS[1]:-}"
   local sub="${COMP_WORDS[2]:-}"
 
-  local commands='setup tui install upgrade status components lsp ai agent packages skills mcp backup backups restore profile models check update help shell completion'
+  local commands='setup tui install upgrade status components lsp nvim ai agent packages skills mcp backup backups restore profile models check update help shell completion'
   local topics='overview getting-started shell completion keybindings profiles components supergroups packages ai models lsp skills backup data agent network agent-security hardware infra docs-tooling geo diagnostics media update commands files agent-evals agent-routing agent-teams'
   local selectors='ai herdr hermes ollama llamacpp archify skills ai-skills frontend-skills drawthings opencode codex cursor fluidvoice images tex mactools karabiner-elements orbstack davinci-resolve mitmproxy syncthing lsp ai-server pi litellm agent-sandbox openrig'
   local groups='core modern workstation infra media gui server dev security network hardware data backup geo containers k8s docs'

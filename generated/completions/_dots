@@ -18,6 +18,7 @@ _dots() {
     'status:Show current DOTS state (profile, packages summary, com…'
     'components:Inspect optional components and --with selectors.'
     'lsp:Language-server install, status, and checks.'
+    'nvim:Managed Neovim version, plugin lock, and headless start…'
     'ai:AI inference server (Compose + Open WebUI) control plan…'
     'agent:Local-first agent harness (Pi, OpenRig, evals, guarded…'
     'packages:Package ownership, installability audit, drift, groups,…'
