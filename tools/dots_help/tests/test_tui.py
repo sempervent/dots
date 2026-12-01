@@ -1140,3 +1140,20 @@ def test_agent_capabilities_tab_stages_without_writing(isolated_env):
     overlay = isolated_env / ".config" / "dots" / "profiles"
     assert not any(overlay.glob("*.toml"))
 
+
+def test_capability_save_targets_editing_profile_and_preserves_active():
+    from dots_help.screens.capabilities import capability_mutate_args
+
+    args = capability_mutate_args(
+        "work",
+        active=False,
+        staged=[("skill", "hf-cli", "add"), ("mcp", "drawthings", "add")],
+    )
+    assert args[:5] == ["profile", "mutate", "--yes", "--profile", "work"]
+    assert "--preserve-active" in args
+    assert args[args.index("--add-skill") + 1] == "hf-cli"
+    assert args[args.index("--add-mcp") + 1] == "drawthings"
+    active_args = capability_mutate_args("home", active=True, staged=[("skill", "hf-cli", "add")])
+    assert "--profile" in active_args and "home" in active_args
+    assert "--preserve-active" not in active_args
+
