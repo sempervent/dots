@@ -243,14 +243,17 @@ def test_inventory_consumes_evidence_without_opening_user_state(tmp_path: Path, 
     run_simulated("skill:systematic-debugging", store=store, root=ROOT, scenario="positive")
     doc = build_inventory(ROOT, tmp_path, evidence_root=store.root)
     skill = next(row for row in doc["skills"] if row["name"] == "systematic-debugging")
-    assert skill["recommendation"]["debugging"] == "RECOMMENDED"
-    assert skill["usage_observation"] == "unavailable"
+    assert skill["recommendation"]["debugging"] == "INSUFFICIENT_EVIDENCE"
+    assert skill["simulation"] == "available"
+    assert skill["usage_observation"]["availability"] == "unavailable"
+    assert skill["usage_observation"]["invocation"] == "unknown"
     assert skill["footprint"]["observed"] == "unavailable"
+    assert skill["footprint"]["measured"] is None
     scout = next(row for row in doc["mcp"] if row["id"] == "dots-model-scout")
     assert scout["reliability"]["status"] == "unavailable"
     assert doc["schema_version"] == 2
     assert "bundles" in doc
-    assert doc["evidence_summary"]["recommended"] >= 1
+    assert doc["evidence_summary"]["recommended"] == 0
 
 
 def test_recommend_and_eval_do_not_mutate_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
@@ -272,7 +275,8 @@ def test_recommend_and_eval_do_not_mutate_profile(tmp_path: Path, monkeypatch: p
     assert main(["capabilities", "recommend", "--profile", "home"]) == 0
     assert main(["capabilities", "explain", "skill:systematic-debugging"]) == 0
     out = capsys.readouterr().out
-    assert "RECOMMENDED" in out
+    assert "SIMULATION ONLY" in out
+    assert "RECOMMENDED" not in out.split("SIMULATION ONLY", 1)[-1]
     assert "No profile was changed" in out or "Advisory only" in out
     for path, digest in before.items():
         assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
@@ -302,8 +306,11 @@ def test_update_security_blocks_before_behavior_and_evaluate_does_not_apply(tmp_
     assert (installed / "SKILL.md").read_bytes() == original
     candidate = tmp_path / "candidate" / "systematic-debugging"
     _skill(candidate, "systematic-debugging", "capability-marker: CANDIDATE")
-    decision = evaluate_skill_update("systematic-debugging", candidate, root=ROOT, store=store, home=home)
+    decision = evaluate_skill_update(
+        "systematic-debugging", candidate, root=ROOT, store=store, home=home, mode="simulate"
+    )
     assert decision["recommendation"] == "UPDATE_RECOMMENDED"
+    assert decision["evidence_source"] == "simulation"
     assert decision["applied"] is False
     assert decision["isolation"]["current_has_current_marker"] is True
     assert decision["isolation"]["candidate_has_candidate_marker"] is True
@@ -312,7 +319,7 @@ def test_update_security_blocks_before_behavior_and_evaluate_does_not_apply(tmp_
     assert (installed / "SKILL.md").read_bytes() == original
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("DOTS_EVAL_STORE", str(store.root))
-    assert cmd_skills(["update", "systematic-debugging", "--candidate", str(candidate), "--evaluate", "--yes"]) == 0
+    assert cmd_skills(["update", "systematic-debugging", "--candidate", str(candidate), "--evaluate", "--simulate", "--yes"]) == 0
     assert (installed / "SKILL.md").read_bytes() == original
 
 
