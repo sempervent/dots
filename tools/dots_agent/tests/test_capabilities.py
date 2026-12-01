@@ -260,3 +260,127 @@ def test_inventory_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     scout = next(row for row in doc["mcp"] if row["id"] == "dots-model-scout")
     assert scout["desired"] is True
     assert scout["auth"]["env"]["OPENROUTER_API_KEY"] in {"SET", "UNSET"}
+    drawthings = next(row for row in doc["mcp"] if row["id"] == "drawthings")
+    assert drawthings["desired"] is False
+
+
+def test_inventory_reads_profile_show_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    for key in (
+        "DOTS_CAPABILITY_COMPONENTS",
+        "DOTS_CAPABILITY_SKILLS",
+        "DOTS_CAPABILITY_SKILLS_EXCLUDE",
+        "DOTS_CAPABILITY_MCP",
+        "DOTS_CAPABILITY_MCP_EXCLUDE",
+        "DOTS_CAPABILITY_MCP_EXPLICIT",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    payload = {
+        "profile": "home-local",
+        "profile_file": "/tmp/home-local.toml",
+        "active": True,
+        "components": {"skills": {"state": "inherited"}, "pi": {"state": "local"}},
+        "skills": {"hf-cli": {"state": "local", "desired_via": ["explicit-skill"]}},
+        "mcp": {"dots-model-scout": {"state": "inherited"}},
+    }
+    fixture = tmp_path / "profile.json"
+    fixture.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("DOTS_CAPABILITY_PROFILE_JSON", str(fixture))
+    doc = build_inventory(ROOT, tmp_path)
+    assert doc["profile"] == {"name": "home-local", "file": "/tmp/home-local.toml", "active": True}
+    hf = next(row for row in doc["skills"] if row["name"] == "hf-cli")
+    assert hf["desired"] is True
+    assert "explicit-skill" in hf["desired_via"]
+    scout = next(row for row in doc["mcp"] if row["id"] == "dots-model-scout")
+    assert scout["desired"] is True
+    assert next(row for row in doc["mcp"] if row["id"] == "drawthings")["desired"] is False
+
+
+def test_explicit_profile_command_and_inactive_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from dots_agent.capabilities.profile_state import profile_show_command
+
+    cmd = profile_show_command(ROOT, "work")
+    assert cmd[-2:] == ["work", "--json"]
+    assert "show" in cmd
+    monkeypatch.delenv("DOTS_CAPABILITY_COMPONENTS", raising=False)
+    monkeypatch.delenv("DOTS_CAPABILITY_SKILLS", raising=False)
+    monkeypatch.delenv("DOTS_CAPABILITY_MCP", raising=False)
+    monkeypatch.delenv("DOTS_CAPABILITY_MCP_EXPLICIT", raising=False)
+    payload = {
+        "profile": "work",
+        "profile_file": "/tmp/work.toml",
+        "active": False,
+        "components": {},
+        "skills": {},
+        "mcp": {"drawthings": {"state": "local"}},
+    }
+    fixture = tmp_path / "work.json"
+    fixture.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("DOTS_CAPABILITY_PROFILE_JSON", str(fixture))
+    doc = build_inventory(ROOT, tmp_path, profile="work")
+    assert doc["profile"]["name"] == "work"
+    assert doc["profile"]["active"] is False
+    assert next(row for row in doc["mcp"] if row["id"] == "drawthings")["desired"] is True
+    assert next(row for row in doc["mcp"] if row["id"] == "dots-model-scout")["desired"] is False
+
+
+def test_mcp_plan_follows_requested_profile_not_safe_default(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.delenv("DOTS_CAPABILITY_MCP", raising=False)
+    monkeypatch.delenv("DOTS_CAPABILITY_MCP_EXPLICIT", raising=False)
+
+    def fake(**kwargs):
+        profile = kwargs.get("profile")
+        ident = "dots-model-scout" if profile == "home" else "drawthings"
+        return {
+            "profile": {"name": profile, "file": "", "active": False},
+            "mcp_include": [ident],
+            "mcp_exclude": [],
+        }
+
+    monkeypatch.setattr("dots_agent.capabilities.cli.load_profile_state", fake)
+    from dots_agent.capabilities.cli import main
+
+    assert main(["mcp", "plan", "--profile", "home", "--dry-run"]) == 0
+    home = json.loads(capsys.readouterr().out)
+    assert home["desired"] == ["dots-model-scout"]
+    assert main(["mcp", "plan", "--profile", "work", "--dry-run"]) == 0
+    work = json.loads(capsys.readouterr().out)
+    assert work["desired"] == ["drawthings"]
+
+
+def test_skill_status_uses_desired_state(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.setenv("DOTS_CAPABILITY_COMPONENTS", "skills")
+    monkeypatch.setenv("DOTS_CAPABILITY_SKILLS", "")
+    monkeypatch.setenv("DOTS_CAPABILITY_MCP_EXPLICIT", "1")
+    monkeypatch.setenv("DOTS_CAPABILITY_MCP", "")
+    from dots_agent.capabilities.cli import main
+
+    assert main(["skills", "status"]) == 0
+    text = capsys.readouterr().out
+    assert "systematic-debugging\tDESIRED /" in text
+    assert "hf-cli\tNOT DESIRED / MISSING" in text or "hf-cli\tINSTALLED / INACTIVE" in text
+
+
+def test_current_node_version_strips_v_prefix(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("DOTS_NODE_VERSION", raising=False)
+
+    class Proc:
+        returncode = 0
+        stdout = "v24.11.0\n"
+        stderr = ""
+
+    monkeypatch.setattr("dots_agent.capabilities.inventory.shutil.which", lambda name: "/usr/bin/node")
+    monkeypatch.setattr("dots_agent.capabilities.inventory.subprocess.run", lambda *args, **kwargs: Proc())
+    from dots_agent.capabilities.inventory import current_node_version
+
+    assert current_node_version() == "24.11.0"
+
+
+def test_missing_node_resolves_planned_default(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("DOTS_NODE_VERSION", raising=False)
+    monkeypatch.setattr("dots_agent.capabilities.inventory.shutil.which", lambda name: None)
+    from dots_agent.capabilities.inventory import current_node_version
+
+    assert current_node_version() is None
+    result = resolve_node({"skills"}, current=None, root=ROOT)
+    assert result["ok"] is True
+    assert result["resolved"]

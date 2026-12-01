@@ -107,6 +107,17 @@ command = "dots lsp status"
 description = "Show selected/installed language servers."
 
 [[commands]]
+name = "nvim"
+usage = "dots nvim [status|doctor]"
+category = "developer_tooling"
+description = "Managed Neovim version, plugin lock, and headless startup health."
+mutating = false
+related = ["lsp", "check", "setup"]
+[[commands.examples]]
+command = "dots nvim doctor"
+description = "Report Neovim, Treesitter CLI, lockfile, and headless startup."
+
+[[commands]]
 name = "ai"
 usage = "dots ai [status|doctor|up|down|…]"
 category = "ai"

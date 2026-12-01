@@ -234,6 +234,7 @@ def generate() -> dict[str, str]:
             "components",
             "models",
             "lsp",
+            "nvim",
             "backup",
             "status",
             "check",

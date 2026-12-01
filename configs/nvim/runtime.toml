@@ -1,0 +1,24 @@
+# Neovim compatibility contract.
+#
+# Verified 2026-11-30 against nvim-treesitter main:
+#   Neovim >= 0.12.0
+#   tree-sitter CLI >= 0.26.1, from a package manager or the official
+#   tree-sitter/tree-sitter release, not npm
+#   tar, curl, and a C compiler
+# The parser-registry plugin is not a required dependency of current upstream.
+# This file owns compatibility requirements, not package identity.
+
+version = 1
+
+[nvim]
+minimum = "0.12.0"
+recommended = "0.12.6"
+release_repo = "neovim/neovim"
+
+[treesitter]
+cli_minimum = "0.26.1"
+cli_recommended = "0.27.2"
+cli_release_repo = "tree-sitter/tree-sitter"
+
+[policy]
+lock_plugins = true

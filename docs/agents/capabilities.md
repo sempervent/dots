@@ -10,14 +10,15 @@ There is no second inventory. The view is computed:
 | Which MCP servers are curated | `configs/agents/mcp-trust.toml` |
 | Which clients and packs can be selected | `configs/components.toml` |
 | Which Node each capability needs | `configs/runtime-requirements.toml` |
-| What this machine wants | the active profile |
+| What this machine wants | the resolved profile (`./dots profile show --json`) |
 
 ```bash
 ./dots agent capabilities
+./dots agent capabilities --profile work
 ./dots agent capabilities --json
 ```
 
-JSON is `schema_version` 1 with `skills`, `mcp`, `clients`, `models`, `runtime`, and `summary`. The TUI reads that API.
+The default target is the active profile. `--profile` reads that profile's effective components, skills, and MCP servers and reports `active: false` when it is not the active profile. `safe_default` on an MCP record is review metadata; it does not make the server desired. JSON is `schema_version` 1 and includes `profile`, `skills`, `mcp`, `clients`, `models`, `runtime`, and `summary`. The Agent Capabilities tab edits the profile currently open in the TUI.
 
 ## States
 

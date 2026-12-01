@@ -35,6 +35,7 @@ SCRIPTS=(
 	helpers/profile_edit.sh
 	helpers/wizard.sh
 	helpers/lsp.sh
+	helpers/nvim.sh
 	helpers/cask_apps.sh
 	helpers/backup.sh
 	helpers/mactools.sh
@@ -64,6 +65,7 @@ SCRIPTS=(
 	scripts/tests/dots_wizard_test.sh
 	scripts/tests/dots_wizard_failure_test.sh
 	scripts/tests/lsp_toolchain_test.sh
+	scripts/tests/nvim_runtime_test.sh
 	scripts/tests/ai_server_test.sh
 	scripts/tests/ai_model_discovery_test.sh
 	scripts/tests/img_test.sh
@@ -115,7 +117,7 @@ shfmt -d -s \
 	helpers/toml.sh helpers/bootstrap_prereqs.sh \
 	helpers/hardware.sh helpers/models.sh helpers/model_providers.sh \
 	helpers/ui.sh helpers/state.sh helpers/profile_edit.sh helpers/wizard.sh helpers/cask_apps.sh \
-	helpers/lsp.sh \
+	helpers/lsp.sh helpers/nvim.sh \
 	helpers/backup.sh helpers/package_state.sh helpers/linux_distro.sh \
 	helpers/fnm.sh helpers/openrig.sh helpers/davinci_resolve.sh \
 	helpers/mactools.sh \

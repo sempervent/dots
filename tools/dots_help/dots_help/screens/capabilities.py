@@ -13,6 +13,29 @@ from textual.widgets import Button, Input, Static
 from dots_help.registry import dots_root
 
 
+def capability_mutate_args(profile: str, *, active: bool, staged: list[tuple[str, str, str]]) -> list[str]:
+    """Build one profile mutate for the profile being edited.
+
+    A non-active editing target keeps the machine's active profile pointer.
+    """
+    args = ["profile", "mutate", "--yes", "--profile", profile]
+    if not active:
+        args.append("--preserve-active")
+    for kind, ident, action in staged:
+        if kind == "skill" and action == "add":
+            flag = "--add-skill"
+        elif kind == "skill" and action == "remove":
+            flag = "--remove-skill"
+        elif kind == "mcp" and action == "add":
+            flag = "--add-mcp"
+        elif kind == "mcp" and action == "remove":
+            flag = "--remove-mcp"
+        else:
+            continue
+        args.extend([flag, ident])
+    return args
+
+
 class CapabilitiesPane(Vertical):
     """Stage skill and MCP desired-state edits, then save them in one profile mutate."""
 
@@ -50,8 +73,12 @@ class CapabilitiesPane(Vertical):
         env = os.environ.copy()
         env["DOTS_DIR"] = str(root)
         env["PYTHONPATH"] = str(root / "tools" / "dots_agent")
+        cmd = ["python3", "-m", "dots_agent.capabilities", "capabilities", "--json"]
+        editing = self._editing_profile()
+        if editing:
+            cmd.extend(["--profile", editing])
         proc = subprocess.run(
-            ["python3", "-m", "dots_agent.capabilities", "capabilities", "--json"],
+            cmd,
             cwd=str(root),
             env=env,
             capture_output=True,
@@ -130,16 +157,10 @@ class CapabilitiesPane(Vertical):
             self.preview = self._preview_text() + "\n\nSave stays staged in dry-run. No profile was written."
             self._paint()
             return
-        args = ["profile", "mutate", "--yes", "--preserve-active"]
-        for kind, ident, action in self.staged:
-            flag = "--add-skill" if kind == "skill" and action == "add" else ""
-            if kind == "skill" and action == "remove":
-                flag = "--remove-skill"
-            if kind == "mcp" and action == "add":
-                flag = "--add-mcp"
-            if kind == "mcp" and action == "remove":
-                flag = "--remove-mcp"
-            args.extend([flag, ident])
+        model = getattr(app, "model", None)
+        profile = str(getattr(model, "profile_name", "") or "")
+        active = bool(getattr(model, "active", False))
+        args = capability_mutate_args(profile, active=active, staged=list(self.staged))
         result = app.backend.run_args(args)  # type: ignore[attr-defined]
         self.preview = result.combined or "saved"
         if result.ok:
@@ -151,8 +172,14 @@ class CapabilitiesPane(Vertical):
         skills = summary.get("skills") or {}
         mcp = summary.get("mcp") or {}
         trust = summary.get("trust") or {}
+        profile = self.inventory.get("profile") or {}
+        editing = str(profile.get("name") or self._editing_profile() or "(unresolved)")
+        active_name = editing if profile.get("active") else self._active_profile_name() or "(other)"
         header = [
             "Agent Capabilities",
+            "",
+            f"Editing profile: {editing}",
+            f"Active profile: {active_name}",
             "",
             "Skills",
             f"  {skills.get('desired', 0)} desired",
@@ -172,6 +199,18 @@ class CapabilitiesPane(Vertical):
         header.extend(["", "Trust", f"  {trust.get('errors', 0)} errors", f"  {trust.get('advisories', 0)} advisories"])
         self.query_one("#cap-summary", Static).update("\n".join(header))
         self.query_one("#cap-detail", Static).update(self._detail())
+
+    def _editing_profile(self) -> str:
+        model = getattr(self.app, "model", None)
+        name = str(getattr(model, "profile_name", "") or "")
+        return "" if name == "(none)" else name
+
+    def _active_profile_name(self) -> str:
+        model = getattr(self.app, "model", None)
+        if model is None or not hasattr(model, "current_active_profile"):
+            return ""
+        row = model.current_active_profile() or {}
+        return str(row.get("name") or row.get("profile") or "")
 
     def _detail(self) -> str:
         if self.preview:

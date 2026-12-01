@@ -14,11 +14,11 @@ front-end over the authoritative DOTS desired-state engine.
 
 ## Agent Capabilities
 
-The tab between Profile Editor and Profiles reads `dots agent capabilities`. It does not scan skill or MCP files itself.
+The tab between Profile Editor and Profiles reads `dots agent capabilities` for the profile being edited, and it shows that profile separately from the active profile. It does not scan skill or MCP files itself.
 
 Filters: Skills, MCP, Clients, All, Problems, Updates.
 
-Enable and Disable stage a profile change. Preview shows the skill or MCP delta, client support, the resolved Node runtime, and a warning when a server can write remotely or to the filesystem. Save writes one profile mutation. Cancel drops the stage. The TUI does not start OAuth or create credentials.
+Enable and Disable stage a profile change. Preview shows the skill or MCP delta, client support, the resolved Node runtime, and a warning when a server can write remotely or to the filesystem. Save writes one profile mutation for the editing target. When that target is not the active profile, Save keeps the active profile pointer. Cancel drops the stage. The TUI does not start OAuth or create credentials.
 
 ## Profile editor workflow
 

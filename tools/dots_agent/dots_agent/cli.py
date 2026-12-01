@@ -815,7 +815,7 @@ def cmd_discard(args: argparse.Namespace) -> int:
 def cmd_capabilities(args: argparse.Namespace) -> int:
     from dots_agent.capabilities.cli import cmd_capabilities as render
 
-    return render(bool(getattr(args, "json", False)))
+    return render(bool(getattr(args, "json", False)), getattr(args, "profile", "") or None)
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
@@ -945,6 +945,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cap = sub.add_parser("capabilities", help="Unified capability inventory")
     cap.add_argument("--json", action="store_true")
+    cap.add_argument("--profile", default="", help="Profile to resolve; default is the active profile")
 
     mcp = sub.add_parser("mcp", help="Trusted MCP status / Inspector")
     mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)

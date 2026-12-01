@@ -35,6 +35,8 @@ source "${DIR}/helpers/packages.sh"
 source "${DIR}/helpers/components.sh"
 # shellcheck source=helpers/lsp.sh
 source "${DIR}/helpers/lsp.sh"
+# shellcheck source=helpers/nvim.sh
+source "${DIR}/helpers/nvim.sh"
 # shellcheck source=helpers/ai_server.sh
 source "${DIR}/helpers/ai_server.sh"
 # shellcheck source=helpers/package_state.sh
@@ -2482,6 +2484,10 @@ components | component)
 lsp)
 	shift || true
 	dots_cmd_lsp "$@"
+	;;
+nvim)
+	shift || true
+	dots_cmd_nvim "$@"
 	;;
 ai)
 	shift || true
