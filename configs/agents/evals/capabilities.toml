@@ -1,0 +1,43 @@
+# Capability experiments reference task ids in registry.toml.
+# They do not copy prompts or scorers.
+version = 1
+
+[[experiments]]
+id = "systematic-debugging-debugging"
+capability = "skill:systematic-debugging"
+task_class = "debugging"
+tasks = ["python-off-by-one", "python-none-guard", "python-sort-stable"]
+minimum_pairs = 5
+metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
+
+[[experiments]]
+id = "security-audit-debugging"
+capability = "skill:security-audit"
+task_class = "debugging"
+tasks = ["python-off-by-one", "python-none-guard"]
+minimum_pairs = 5
+metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
+
+[[experiments]]
+id = "code-simplifier-coding"
+capability = "skill:code-simplifier"
+task_class = "coding"
+tasks = ["python-add-function", "python-clamp"]
+minimum_pairs = 5
+metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
+
+[[experiments]]
+id = "model-scout-navigation"
+capability = "mcp:dots-model-scout"
+task_class = "repo_navigation"
+tasks = ["find-dispatch", "find-constant"]
+minimum_pairs = 5
+metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
+
+[[experiments]]
+id = "drawthings-tool-use"
+capability = "mcp:drawthings"
+task_class = "tool_use"
+tasks = ["edit-target-file", "create-marker"]
+minimum_pairs = 5
+metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
