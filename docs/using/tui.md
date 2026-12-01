@@ -16,7 +16,12 @@ front-end over the authoritative DOTS desired-state engine.
 
 The tab between Profile Editor and Profiles reads `dots agent capabilities` for the profile being edited, and it shows that profile separately from the active profile. It does not scan skill or MCP files itself.
 
-Filters: Skills, MCP, Clients, All, Problems, Updates.
+Filters: Skills, MCP, Clients, All, Problems, Updates, Bundles, Recommended, Evidence.
+
+Run evaluation shows a preview: capability, task class, pair count, executor,
+local or remote, estimated spend, and the security constraint. Confirm runs a
+local simulation only. Cancel drops it. The tab does not start a remote model
+run, and a recommendation does not enable, disable, or update a capability.
 
 Enable and Disable stage a profile change. Preview shows the skill or MCP delta, client support, the resolved Node runtime, and a warning when a server can write remotely or to the filesystem. Save writes one profile mutation for the editing target. When that target is not the active profile, Save keeps the active profile pointer. Cancel drops the stage. The TUI does not start OAuth or create credentials.
 

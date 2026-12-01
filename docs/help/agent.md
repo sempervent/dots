@@ -14,6 +14,10 @@ Overview: `docs/agents/architecture.md`. Diagrams: `docs/agents/diagrams.md`.
 ```bash
 ./dots agent status
 ./dots agent capabilities
+./dots agent capabilities eval skill:systematic-debugging --simulate
+./dots agent capabilities explain skill:systematic-debugging
+./dots agent capabilities recommend --profile home
+./dots agent bundles audit
 ./dots agent doctor
 ./dots agent sandbox status
 ./dots agent models

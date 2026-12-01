@@ -77,6 +77,10 @@ dots-expert        # billable_remote; no filesystem; no shell
 Interactive `pi` keeps the user’s full MCP configuration. Metadata:
 `configs/agents/mcp-trust.toml`.
 
+Capability experiments use a separate run-local MCP file. Treatment cannot
+admit a server that safe mode rejects, and a strong trial result does not
+relax sandbox, credential, or remote-write policy.
+
 ## Credentials
 
 | Process | OpenRouter key | LiteLLM master key |

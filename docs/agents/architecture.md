@@ -62,6 +62,7 @@ DOTS uses **fnm** only. It does **not** install or source **nvm**, run
 | Trust boundary | Safe/in-place/unsafe-host; OS sandbox; credential isolation | [security](security.md) |
 | Model Scout | Read-only catalog + selection; no task source exfiltration | [model-scout](model-scout.md) |
 | Evaluations | Deterministic task-class evidence for routing | [evals](evals.md) |
+| Capability intelligence | Paired trials of a skill or MCP server | [capability intelligence](capability-intelligence.md) |
 | LiteLLM / expert | Localhost gateway; billable consult text-in/text-out | [litellm](litellm.md) |
 | OpenRig teams | Multi-agent seats under DOTS safety + budgets | [openrig](openrig.md) |
 | Autonomy | Guarded recovery ladder; resume/replay/observe | [autonomy](autonomy.md) |
@@ -119,6 +120,7 @@ Full threat model: [security](security.md). Autonomy bounds:
 
 Explorable Archify HTML (dark/light, pan/zoom, export):
 
+- [Capability intelligence](../diagrams/src/dots-capability-intelligence.architecture.json)
 - [System overview](../diagrams/dots-agent-system-overview.html)
 - [Trust boundary](../diagrams/dots-agent-trust-boundary.html)
 - [Routing and eval](../diagrams/dots-agent-routing-eval.html)

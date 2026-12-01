@@ -25,7 +25,7 @@ _dots_complete() {
   local profile_subs='list show plan resolve add remove add-package remove-package add-skill remove-skill add-mcp remove-mcp mutate diff apply create switch help'
   local component_subs='list active show help'
   local ai_subs='status doctor up down help'
-  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities costs gateway'
+  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities bundles costs gateway'
   local skill_subs='list status show find check audit update'
   local skill_ids='skill-security-review systematic-debugging verification-methodology implementation-planning spec-driven-development software-architecture software-architecture-analysis secure-software-engineering technical-documentation adr-authoring cli-builder docker-compose kubernetes terraform release-engineering playwright archify agent-evals-and-observability agent-production-operations litellm ml-engineering workflow-architect capacity-and-cost-engineering privacy-engineering product-analytics-and-measurement telemetry security-audit agents-md code-simplifier skill-authoring hf-cli frontend-design'
   local mcp_subs='list show status doctor search inspect enable disable plan sync audit'
@@ -121,7 +121,13 @@ _dots_complete() {
     COMPREPLY=($(compgen -W "${ai_subs}" -- "${cur}"))
     ;;
   agent)
-    COMPREPLY=($(compgen -W "${agent_subs}" -- "${cur}"))
+    if [[ ${COMP_CWORD} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${agent_subs}" -- "${cur}"))
+    elif [[ ${sub} == capabilities ]]; then
+      COMPREPLY=($(compgen -W "eval results compare explain recommend --json --profile --simulate --local --remote --task-class --runs --history" -- "${cur}"))
+    elif [[ ${sub} == bundles ]]; then
+      COMPREPLY=($(compgen -W "list show status audit plan --profile" -- "${cur}"))
+    fi
     ;;
   skills)
     if [[ ${COMP_CWORD} -eq 2 ]]; then
