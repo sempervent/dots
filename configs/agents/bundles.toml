@@ -1,0 +1,7 @@
+# Curated capability bundles are relationships only.
+# Skill and MCP definitions stay in their own registries.
+# v1.15 does not nest bundles and does not install from arbitrary URLs.
+# No production bundle is declared: none of the curated sets currently meet
+# the bar of two verified constituents, a pinned reviewed ref, and a modeled
+# permission union that is not already a single registry row.
+version = 1

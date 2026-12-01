@@ -132,7 +132,13 @@ The skills CLI requires Node `>=22.20.0` (`configs/runtime-requirements.toml`). 
 
 ```bash
 ./scripts/update-skills.sh   # opt-in; not every setup
+./dots skills update NAME --candidate PATH --evaluate
 ```
+
+`--evaluate` reviews the staged candidate and, when the review is clean,
+compares it with the installed skill. It does not replace the installed skill.
+`--yes` on the same command does not apply it either. Apply is a separate
+explicit update. See [Capability intelligence](../agents/capability-intelligence.md).
 
 Security review of installed skills is **advisory by default**. Set
 `DOTS_SKILLS_STRICT_REVIEW=1` to fail on findings (does not delete skills).

@@ -253,7 +253,7 @@ def test_inventory_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("DOTS_CAPABILITY_MCP", "dots-model-scout")
     monkeypatch.setenv("HOME", str(tmp_path))
     doc = build_inventory(ROOT, tmp_path)
-    assert doc["schema_version"] == 1
+    assert doc["schema_version"] == 2
     assert {"skills", "mcp", "clients", "models", "runtime", "summary"} <= set(doc)
     hf = next(row for row in doc["skills"] if row["name"] == "hf-cli")
     assert hf["desired"] is True

@@ -13,6 +13,29 @@ from textual.widgets import Button, Input, Static
 from dots_help.registry import dots_root
 
 
+def intelligence_banner(schema_version: int) -> str | None:
+    if schema_version == 2:
+        return None
+    return "Capability intelligence unavailable. Capability inventory remains usable."
+
+
+def evaluation_preview(capability: str, *, task_class: str = "debugging", runs: int = 5, remote: bool = False) -> str:
+    mode = "remote" if remote else "local"
+    return "\n".join(
+        [
+            "Run evaluation preview",
+            f"Capability {capability}",
+            f"Task class {task_class}",
+            f"Pairs {runs}",
+            "Executor simulated",
+            f"Mode {mode}",
+            "Estimated maximum spend 0",
+            "Security sandbox remains authoritative",
+            "Confirm to run a local simulation. Remote evaluation is not started from this view.",
+        ]
+    )
+
+
 def capability_mutate_args(profile: str, *, active: bool, staged: list[tuple[str, str, str]]) -> list[str]:
     """Build one profile mutate for the profile being edited.
 
@@ -36,8 +59,54 @@ def capability_mutate_args(profile: str, *, active: bool, staged: list[tuple[str
     return args
 
 
+def _any_evidence(inventory: dict) -> bool:
+    for row in list(inventory.get("skills") or []) + list(inventory.get("mcp") or []):
+        if row.get("evidence"):
+            return True
+    return False
+
+
+def _evidence_lines(inventory: dict) -> list[str]:
+    lines: list[str] = []
+    for row in list(inventory.get("skills") or []) + list(inventory.get("mcp") or []):
+        evidence = row.get("evidence") or {}
+        recommendation = row.get("recommendation") or {}
+        if not evidence and not recommendation:
+            continue
+        name = row.get("name") or row.get("id")
+        freshness = row.get("freshness") or "none"
+        lines.append(f"{name}  freshness {freshness}")
+        for task_class, stats in evidence.items():
+            state = recommendation.get(task_class) or "INSUFFICIENT_EVIDENCE"
+            if not stats:
+                lines.append(f"  {task_class}  {state}")
+                continue
+            lines.append(
+                f"  {task_class}  {state}  pairs {stats.get('valid_pairs')}  "
+                f"delta {stats.get('success_delta')}"
+            )
+        reliability = row.get("reliability") or {}
+        if reliability:
+            lines.append(f"  reliability {reliability.get('status')}  level {reliability.get('observation_level')}")
+    return lines
+
+
+def _recommended_lines(inventory: dict) -> list[str]:
+    lines: list[str] = []
+    for row in list(inventory.get("skills") or []) + list(inventory.get("mcp") or []):
+        for task_class, state in (row.get("recommendation") or {}).items():
+            if state == "RECOMMENDED":
+                lines.append(f"{row.get('name') or row.get('id')}  {task_class}  RECOMMENDED")
+    return lines
+
+
 class CapabilitiesPane(Vertical):
     """Stage skill and MCP desired-state edits, then save them in one profile mutate."""
+
+    DEFAULT_CSS = """
+    #cap-summary { max-height: 16; }
+    #cap-detail { height: 1fr; overflow-y: auto; }
+    """
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -55,6 +124,10 @@ class CapabilitiesPane(Vertical):
             yield Button("All", id="cap-view-all")
             yield Button("Problems", id="cap-view-problems")
             yield Button("Updates", id="cap-view-updates")
+        with Horizontal(id="cap-intel"):
+            yield Button("Bundles", id="cap-view-bundles")
+            yield Button("Recommended", id="cap-view-recommended")
+            yield Button("Evidence", id="cap-view-evidence")
         yield Input(placeholder="skill or mcp id", id="cap-id")
         with Horizontal(id="cap-actions"):
             yield Button("Enable", id="cap-enable")
@@ -62,6 +135,9 @@ class CapabilitiesPane(Vertical):
             yield Button("Preview", id="cap-preview")
             yield Button("Save", id="cap-save")
             yield Button("Cancel", id="cap-cancel")
+        with Horizontal(id="cap-eval-actions"):
+            yield Button("Run evaluation", id="cap-eval")
+            yield Button("Confirm local", id="cap-eval-confirm")
         yield Static("Loading capability registry…", id="cap-summary")
         yield Static("", id="cap-detail")
 
@@ -107,6 +183,15 @@ class CapabilitiesPane(Vertical):
         elif button == "cap-cancel":
             self.staged.clear()
             self.preview = ""
+            self._paint()
+        elif button == "cap-eval":
+            kind, ident = self._selected()
+            capability = f"{kind}:{ident}" if ident else "skill:systematic-debugging"
+            self.preview = evaluation_preview(capability)
+            self._paint()
+        elif button == "cap-eval-confirm":
+            if self.preview.startswith("Run evaluation preview") and "Mode local" in self.preview:
+                self.preview = self.preview + "\n\nConfirmed local simulation. No profile was changed. No remote call was made."
             self._paint()
         elif button == "cap-save":
             self._save()
@@ -197,6 +282,20 @@ class CapabilitiesPane(Vertical):
             label = "ready" if client.get("installed") else "available"
             header.append(f"  {client.get('id')}  {label}")
         header.extend(["", "Trust", f"  {trust.get('errors', 0)} errors", f"  {trust.get('advisories', 0)} advisories"])
+        banner = intelligence_banner(int(self.inventory.get("schema_version") or 0))
+        if banner:
+            header.extend(["", banner])
+        else:
+            intel = self.inventory.get("evidence_summary") or {}
+            header.extend(
+                [
+                    "",
+                    "Evidence",
+                    f"  {intel.get('evaluated', 0)} evaluated",
+                    f"  {intel.get('recommended', 0)} recommended",
+                    f"  {intel.get('insufficient', 0)} insufficient",
+                ]
+            )
         self.query_one("#cap-summary", Static).update("\n".join(header))
         self.query_one("#cap-detail", Static).update(self._detail())
 
@@ -225,6 +324,12 @@ class CapabilitiesPane(Vertical):
                     continue
                 if view == "skills" or view == "all" or view in {"problems", "updates"}:
                     lines.append(f"{row.get('name')}  {row.get('status')}  desired={row.get('desired')}")
+                    if row.get("freshness") == "STALE":
+                        lines.append("  stale evidence")
+                    for task_class, state in (row.get("recommendation") or {}).items():
+                        lines.append(f"  {task_class} {state}")
+        if view == "updates":
+            lines.append("Candidate comparison does not replace the installed skill.")
         if view in {"mcp", "all", "problems"}:
             for row in self.inventory.get("mcp") or []:
                 perms = row.get("permissions") or {}
@@ -234,6 +339,19 @@ class CapabilitiesPane(Vertical):
                     f"{row.get('id')}  network={perms.get('network')} remote_write={perms.get('remote_write')} "
                     f"shell={perms.get('shell')} auth={((row.get('auth') or {}).get('mode'))}"
                 )
+        if view == "evidence":
+            lines.append("No reliable effectiveness evidence yet." if not _any_evidence(self.inventory) else "Evidence")
+            lines.extend(_evidence_lines(self.inventory))
+        if view == "recommended":
+            lines.extend(_recommended_lines(self.inventory) or ["No recommendation is backed by current evidence."])
+        if view == "bundles":
+            bundles = self.inventory.get("bundles") or []
+            if not bundles:
+                lines.append("No production bundles are curated.")
+            for bundle in bundles:
+                lines.append(f"Bundle: {bundle.get('id')}")
+                lines.append(f"  skills {len(bundle.get('skills') or [])}")
+                lines.append(f"  mcp {len(bundle.get('mcp') or [])}")
         if view == "clients":
             for row in self.inventory.get("clients") or []:
                 lines.append(f"{row.get('id')}  mcp={row.get('mcp_mode')} skills={row.get('skills_mode')}")

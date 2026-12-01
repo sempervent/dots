@@ -1097,7 +1097,7 @@ def test_agent_capabilities_tab_stages_without_writing(isolated_env):
 
     async def _run() -> None:
         app = DotsTuiApp(backend=backend, dry_run=True, initial_tab="tab-capabilities")
-        async with app.run_test(size=(120, 40)) as pilot:
+        async with app.run_test(size=(140, 48)) as pilot:
             await pilot.pause()
             summary = str(app.query_one("#cap-summary").render())
             assert "Agent Capabilities" in summary
@@ -1135,10 +1135,50 @@ def test_agent_capabilities_tab_stages_without_writing(isolated_env):
             await pilot.pause()
             cleared = str(app.query_one("#cap-detail").render())
             assert "Staged" not in cleared
+            await pilot.click("#cap-view-evidence")
+            await pilot.pause()
+            evidence = str(app.query_one("#cap-detail").render())
+            assert "No reliable effectiveness evidence yet." in evidence or "Evidence" in evidence
+            await pilot.click("#cap-view-recommended")
+            await pilot.pause()
+            recommended = str(app.query_one("#cap-detail").render())
+            assert "recommendation" in recommended.lower() or "No recommendation" in recommended
+            await pilot.click("#cap-view-bundles")
+            await pilot.pause()
+            bundles = str(app.query_one("#cap-detail").render())
+            assert "No production bundles are curated." in bundles
+            await pilot.click("#cap-eval")
+            await pilot.pause()
+            preview = str(app.query_one("#cap-detail").render())
+            assert "Run evaluation preview" in preview
+            assert "Mode local" in preview
+            assert "Estimated maximum spend 0" in preview
+            app.query_one("#cap-cancel").press()
+            await pilot.pause()
+            cancelled = str(app.query_one("#cap-detail").render())
+            assert "Run evaluation preview" not in cancelled
+            await pilot.click("#cap-eval")
+            await pilot.pause()
+            app.query_one("#cap-eval-confirm").press()
+            await pilot.pause()
+            confirmed = str(app.query_one("#cap-detail").render())
+            assert "No profile was changed" in confirmed
+            assert "No remote call was made" in confirmed
 
     asyncio.run(_run())
     overlay = isolated_env / ".config" / "dots" / "profiles"
     assert not any(overlay.glob("*.toml"))
+
+
+def test_capability_intelligence_banner_and_preview():
+    from dots_help.screens.capabilities import evaluation_preview, intelligence_banner
+
+    assert intelligence_banner(2) is None
+    assert "unavailable" in (intelligence_banner(1) or "")
+    preview = evaluation_preview("skill:systematic-debugging", task_class="debugging", runs=5)
+    assert "Mode local" in preview
+    assert "Estimated maximum spend 0" in preview
+    assert "remote" in evaluation_preview("mcp:dots-model-scout", remote=True).lower()
 
 
 def test_capability_save_targets_editing_profile_and_preserves_active():

@@ -1,7 +1,7 @@
 .\" GENERATED — DO NOT EDIT.
 .\" Source: configs/help/commands.toml + scripts/docs/generate_manpages.py
 .
-.TH DOTS\-SKILLS 1 "2026-11-02" "DOTS 1.14.1" "User Commands"
+.TH DOTS\-SKILLS 1 "2026-11-02" "DOTS 1.15.0" "User Commands"
 .SH NAME
 dots\-skills \- Curated Agent Skills inventory, audit, and explicit updates.
 .SH SYNOPSIS
@@ -18,6 +18,9 @@ Validate manifests and installed skills without executing them.
 .TP
 .B dots skills update NAME \-\-plan
 Show a staged update diff and static review.
+.TP
+.B dots skills update NAME \-\-candidate PATH \-\-evaluate
+Compare a staged candidate with the installed skill without applying it.
 .SH SEE ALSO
 .BR dots (1),
 .BR dots\-help (1)

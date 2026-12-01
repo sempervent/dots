@@ -130,6 +130,7 @@ def build_zsh() -> str:
         "discard",
         "mcp",
         "capabilities",
+        "bundles",
         "costs",
         "gateway",
     ]
@@ -287,6 +288,10 @@ def build_zsh() -> str:
         "        _values 'team-up' dots-pair dots-triad dots-investigate --project --dry-run --help",
         "      elif (( CURRENT == 3 )) && [[ ${words[2]} == route ]]; then",
         "        _values 'route' --task --language --context --output --quality --max-cost --simulate --local --json --help",
+        "      elif (( CURRENT == 3 )) && [[ ${words[2]} == capabilities ]]; then",
+        "        _values 'capabilities' eval results compare explain recommend --json --profile --simulate --local --remote --task-class --runs --history",
+        "      elif (( CURRENT == 3 )) && [[ ${words[2]} == bundles ]]; then",
+        "        _values 'bundles' list show status audit plan --profile",
         "      else",
         "        _values 'agent' ${agent_subs[@]}",
         "      fi",
@@ -446,7 +451,7 @@ _dots_complete() {{
   local profile_subs='list show plan resolve add remove add-package remove-package add-skill remove-skill add-mcp remove-mcp mutate diff apply create switch help'
   local component_subs='list active show help'
   local ai_subs='status doctor up down help'
-  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities costs gateway'
+  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities bundles costs gateway'
   local skill_subs='list status show find check audit update'
   local skill_ids='{skill_id_names}'
   local mcp_subs='list show status doctor search inspect enable disable plan sync audit'
@@ -542,7 +547,13 @@ _dots_complete() {{
     COMPREPLY=($(compgen -W "${{ai_subs}}" -- "${{cur}}"))
     ;;
   agent)
-    COMPREPLY=($(compgen -W "${{agent_subs}}" -- "${{cur}}"))
+    if [[ ${{COMP_CWORD}} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${{agent_subs}}" -- "${{cur}}"))
+    elif [[ ${{sub}} == capabilities ]]; then
+      COMPREPLY=($(compgen -W "eval results compare explain recommend --json --profile --simulate --local --remote --task-class --runs --history" -- "${{cur}}"))
+    elif [[ ${{sub}} == bundles ]]; then
+      COMPREPLY=($(compgen -W "list show status audit plan --profile" -- "${{cur}}"))
+    fi
     ;;
   skills)
     if [[ ${{COMP_CWORD}} -eq 2 ]]; then

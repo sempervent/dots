@@ -813,9 +813,21 @@ def cmd_discard(args: argparse.Namespace) -> int:
 
 
 def cmd_capabilities(args: argparse.Namespace) -> int:
-    from dots_agent.capabilities.cli import cmd_capabilities as render
+    from dots_agent.capabilities.cli import cmd_bundles, cmd_capabilities as render, cmd_intelligence
 
+    extra = [part for part in (getattr(args, "cap_args", None) or []) if part != "--"]
+    if extra and extra[0] == "bundles":
+        return cmd_bundles(extra[1:])
+    if extra and extra[0] in {"eval", "results", "compare", "explain", "recommend"}:
+        return cmd_intelligence(extra)
     return render(bool(getattr(args, "json", False)), getattr(args, "profile", "") or None)
+
+
+def cmd_bundles(args: argparse.Namespace) -> int:
+    from dots_agent.capabilities.cli import cmd_bundles as render
+
+    extra = [part for part in (getattr(args, "bundle_args", None) or []) if part != "--"]
+    return render(extra)
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
@@ -943,9 +955,13 @@ def build_parser() -> argparse.ArgumentParser:
     dc = sub.add_parser("discard", help="Remove worktree and agent branch")
     dc.add_argument("run_id")
 
-    cap = sub.add_parser("capabilities", help="Unified capability inventory")
+    cap = sub.add_parser("capabilities", help="Unified capability inventory and evidence")
     cap.add_argument("--json", action="store_true")
     cap.add_argument("--profile", default="", help="Profile to resolve; default is the active profile")
+    cap.add_argument("cap_args", nargs=argparse.REMAINDER, help="eval, results, compare, explain, or recommend")
+
+    bundles = sub.add_parser("bundles", help="Curated capability bundle advisory")
+    bundles.add_argument("bundle_args", nargs=argparse.REMAINDER)
 
     mcp = sub.add_parser("mcp", help="Trusted MCP status / Inspector")
     mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)
@@ -1134,6 +1150,7 @@ def main(argv: list[str] | None = None) -> int:
         "discard": cmd_discard,
         "mcp": cmd_mcp,
         "capabilities": cmd_capabilities,
+        "bundles": cmd_bundles,
         "eval": cmd_eval,
         "route": cmd_route,
         "team": cmd_team,

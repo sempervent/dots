@@ -60,3 +60,11 @@ $XDG_STATE_HOME/dots/agents/evals/
 Mutation tasks copy fixtures into a temp directory and require the Phase 2
 sandbox boundary (fail-closed). The live DOTS checkout is never the eval
 workspace. Fixtures use synthetic credentials only.
+
+## Capability experiments
+
+`configs/agents/evals/capabilities.toml` points at these task ids. A capability
+experiment stores paired attempts under `capability/attempts.jsonl` in the same
+eval store. It does not replace model-routing evidence and it does not copy
+scorer answers into the agent prompt. Simulation (`--simulate`) is the offline
+path. See [Capability intelligence](capability-intelligence.md).

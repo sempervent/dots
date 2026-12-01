@@ -29,13 +29,14 @@ from dots_agent.capabilities.skills import (
     source_for,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def build_inventory(
     root: Path | None = None,
     home: Path | None = None,
     profile: str | None = None,
+    evidence_root: Path | None = None,
 ) -> dict[str, Any]:
     root = root or dots_root()
     home = home or Path.home()
@@ -163,7 +164,7 @@ def build_inventory(
         "trust": {"errors": trust_errors, "advisories": advisories},
         "runtime": runtime,
     }
-    return {
+    doc = {
         "schema_version": SCHEMA_VERSION,
         "profile": profile_state["profile"],
         "profile_error": profile_state.get("error"),
@@ -176,6 +177,167 @@ def build_inventory(
         "node_default": node_default_major(root),
         "components": [str(c.get("id")) for c in (components_doc(root).get("components") or []) if c.get("id")],
     }
+    return _decorate_inventory(doc, root=root, home=home, evidence_root=evidence_root)
+
+
+def _skill_footprint(name: str, home: Path) -> dict[str, Any]:
+    from dots_agent.capabilities.skills import installed_skill_dir
+
+    path = installed_skill_dir(name, home)
+    skill_md = path / "SKILL.md" if path else None
+    if skill_md is None or not skill_md.is_file():
+        return {
+            "static_bytes": None,
+            "static_tokens_estimate": None,
+            "estimate_method": None,
+            "observed_reference_tokens": None,
+            "observed": "unavailable",
+        }
+    nbytes = skill_md.stat().st_size
+    return {
+        "static_bytes": nbytes,
+        "static_tokens_estimate": max(1, nbytes // 4),
+        "estimate_method": "bytes/4",
+        "observed_reference_tokens": None,
+        "observed": "unavailable",
+    }
+
+
+def _decorate_inventory(
+    doc: dict[str, Any],
+    *,
+    root: Path,
+    home: Path,
+    evidence_root: Path | None,
+) -> dict[str, Any]:
+    from dots_agent.capabilities.bundles import audit_bundles, load_bundles, permission_union
+    from dots_agent.capabilities.evidence import evidence_is_stale, recommend, summarize_records
+    from dots_agent.capabilities.experiments import (
+        directory_hash,
+        experiment_path,
+        file_sha256,
+        fingerprint_for,
+        fingerprint_id,
+        load_policy,
+    )
+    from dots_agent.capabilities.reliability import aggregate_observations, load_observations
+    from dots_agent.evals.registry import fixtures_root, load_registry, registry_path
+    from dots_agent.evals.storage import EvalStore
+    policy = load_policy(root)
+    env_root = os.environ.get("DOTS_EVAL_STORE", "").strip()
+    store_root = evidence_root or (Path(env_root) if env_root else None)
+    records: list[dict[str, Any]] = []
+    if store_root is not None:
+        records = EvalStore(store_root).capability_attempts()
+    registry_hash = file_sha256(registry_path(root))
+    experiment_hash = file_sha256(experiment_path(root))
+    fixture_hashes: dict[str, str | None] = {}
+    for task in load_registry(registry_path(root)):
+        fixture_hashes[task.id] = directory_hash(fixtures_root(root) / task.fixture) if task.fixture else None
+    bundle_rows = load_bundles(root)
+    bundle_audit = audit_bundles(bundle_rows, root=root)
+    evaluated = 0
+    stale_count = 0
+    recommended = 0
+    regressions = 0
+    insufficient = 0
+
+    def _view(capability: str, task_classes: list[str]) -> dict[str, Any]:
+        nonlocal evaluated, stale_count, recommended, regressions, insufficient
+        try:
+            current = fingerprint_id(fingerprint_for(capability, root=root))
+        except ValueError:
+            current = ""
+        matched = [
+            row
+            for row in records
+            if row.get("capability_id") == capability and row.get("comparison") != "update"
+        ]
+        current_rows = []
+        historical = []
+        for row in matched:
+            stale = evidence_is_stale(
+                row,
+                current_fingerprint=current,
+                registry_hash=registry_hash,
+                policy_version=int(policy["policy_version"]),
+                max_age_days=int(policy["max_age_days"]),
+                experiment_hash=experiment_hash,
+                fixture_hash=fixture_hashes.get(str(row.get("task_id") or "")),
+            )
+            (historical if stale else current_rows).append(row)
+        by_class: dict[str, Any] = {}
+        classes = task_classes or sorted({str(row.get("task_class") or "") for row in current_rows if row.get("task_class")})
+        if not classes:
+            insufficient += 1
+            return {"by_class": {}, "historical_count": len(historical)}
+        for task_class in classes:
+            subset = [row for row in current_rows if row.get("task_class") == task_class] or current_rows
+            if not subset and not historical:
+                by_class[task_class] = {"recommendation": "INSUFFICIENT_EVIDENCE", "stats": None, "freshness": "none"}
+                insufficient += 1
+                continue
+            stats = summarize_records(subset or historical, policy=policy)
+            stale = not subset and bool(historical)
+            state = recommend(stats, policy, stale=stale)
+            by_class[task_class] = {"recommendation": state, "stats": stats, "freshness": "STALE" if stale else "current"}
+            evaluated += 1
+            if stale:
+                stale_count += 1
+            if state == "RECOMMENDED":
+                recommended += 1
+            elif state == "REGRESSION":
+                regressions += 1
+            elif state == "INSUFFICIENT_EVIDENCE":
+                insufficient += 1
+        return {"by_class": by_class, "historical_count": len(historical)}
+
+    for row in doc["skills"]:
+        name = str(row.get("name") or "")
+        view = _view(f"skill:{name}", [])
+        row["evidence"] = {key: value.get("stats") for key, value in view["by_class"].items()}
+        row["recommendation"] = {key: value.get("recommendation") for key, value in view["by_class"].items()}
+        row["freshness"] = "STALE" if any(value.get("freshness") == "STALE" for value in view["by_class"].values()) else (
+            "current" if view["by_class"] else "none"
+        )
+        row["footprint"] = _skill_footprint(name, home)
+        row["usage_observation"] = "unavailable"
+    for row in doc["mcp"]:
+        ident = str(row.get("id") or "")
+        view = _view(f"mcp:{ident}", [])
+        row["evidence"] = {key: value.get("stats") for key, value in view["by_class"].items()}
+        row["recommendation"] = {key: value.get("recommendation") for key, value in view["by_class"].items()}
+        row["freshness"] = "STALE" if any(value.get("freshness") == "STALE" for value in view["by_class"].values()) else (
+            "current" if view["by_class"] else "none"
+        )
+        observations = load_observations(ident)
+        row["reliability"] = aggregate_observations(observations or []) if observations else {
+            "observation_level": None,
+            "status": "unavailable",
+            "tool_call_reliability": "unavailable",
+        }
+    doc["bundles"] = [
+        {
+            "id": item.get("id"),
+            "source": item.get("source"),
+            "reviewed_ref": item.get("reviewed_ref"),
+            "skills": list(item.get("skills") or []),
+            "mcp": list(item.get("mcp") or []),
+            "permissions": permission_union(item, root=root),
+        }
+        for item in bundle_rows
+    ]
+    doc["bundle_audit"] = bundle_audit
+    doc["evidence_summary"] = {
+        "evaluated": evaluated,
+        "current": evaluated - stale_count,
+        "stale": stale_count,
+        "recommended": recommended,
+        "regressions": regressions,
+        "insufficient": insufficient,
+    }
+    doc["summary"]["intelligence"] = doc["evidence_summary"]
+    return doc
 
 
 def current_node_version() -> str | None:
@@ -255,6 +417,14 @@ def render_human(doc: dict[str, Any]) -> str:
             f"  required     {', '.join(required_bits) if required_bits else 'none'}",
             f"  resolved     {runtime.get('resolved') or 'unresolved'}",
             f"  replacement  {'yes' if runtime.get('replacement_needed') else 'no'}",
+            "",
+            "Capability Intelligence",
+            f"  evaluated    {(doc.get('evidence_summary') or {}).get('evaluated', 0)}",
+            f"  current      {(doc.get('evidence_summary') or {}).get('current', 0)}",
+            f"  stale        {(doc.get('evidence_summary') or {}).get('stale', 0)}",
+            f"  recommended  {(doc.get('evidence_summary') or {}).get('recommended', 0)}",
+            f"  regressions  {(doc.get('evidence_summary') or {}).get('regressions', 0)}",
+            f"  insufficient {(doc.get('evidence_summary') or {}).get('insufficient', 0)}",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -262,7 +432,22 @@ def render_human(doc: dict[str, Any]) -> str:
 
 def doctor_lines(root: Path | None = None, home: Path | None = None) -> list[tuple[str, str]]:
     doc = build_inventory(root, home)
-    lines = [("capability_registry", "OK" if doc["schema_version"] == 1 else "FAIL")]
+    lines = [
+        ("capability_registry", "OK" if doc["schema_version"] == 2 else "FAIL"),
+        ("capability_evidence_store", "OK"),
+    ]
+    from dots_agent.capabilities.bundles import audit_bundles
+    from dots_agent.capabilities.experiments import load_policy, validate_registry
+
+    registry = validate_registry(root)
+    lines.append(("capability_experiment_registry", "OK" if registry["ok"] else "FAIL"))
+    try:
+        load_policy(root)
+        lines.append(("capability_policy", "OK"))
+    except (OSError, ValueError, KeyError):
+        lines.append(("capability_policy", "FAIL"))
+    bundle_errors = audit_bundles(root=root)["errors"]
+    lines.append(("bundle_registry", "OK" if not bundle_errors else "FAIL"))
     skill_errors = manifest_errors(root)
     lines.append(("skills_manifest", "OK" if not skill_errors else "FAIL"))
     runtime = doc["runtime"][0]

@@ -130,7 +130,7 @@ description = "Show AI server stack status."
 
 [[commands]]
 name = "agent"
-usage = "dots agent [status|doctor|capabilities|sandbox|models|scout|eval|team|run|…]"
+usage = "dots agent [status|doctor|capabilities|bundles|sandbox|models|scout|eval|team|run|…]"
 category = "ai"
 description = "Local-first agent harness (Pi, OpenRig, evals, guarded autonomy)."
 mutating = true
@@ -143,7 +143,19 @@ command = "dots agent doctor"
 description = "Read-only harness diagnostics including sandbox FAIL/WARN/OK."
 [[commands.examples]]
 command = "dots agent capabilities --json"
-description = "Versioned inventory of skills, MCP, clients, and runtime resolution."
+description = "Versioned inventory of skills, MCP, clients, runtime, and advisory evidence."
+[[commands.examples]]
+command = "dots agent capabilities eval skill:systematic-debugging --simulate"
+description = "Record a paired capability experiment without a model call."
+[[commands.examples]]
+command = "dots agent capabilities explain skill:systematic-debugging"
+description = "Show the policy and evidence behind one recommendation."
+[[commands.examples]]
+command = "dots agent capabilities recommend --profile home"
+description = "Read-only profile advice. Does not change desired state."
+[[commands.examples]]
+command = "dots agent bundles audit"
+description = "Check curated bundle relationships without installing them."
 [[commands.examples]]
 command = "dots agent sandbox status"
 description = "Sandbox provider, OS backends, and MCP allowlist."
@@ -226,6 +238,9 @@ description = "Validate manifests and installed skills without executing them."
 [[commands.examples]]
 command = "dots skills update NAME --plan"
 description = "Show a staged update diff and static review."
+[[commands.examples]]
+command = "dots skills update NAME --candidate PATH --evaluate"
+description = "Compare a staged candidate with the installed skill without applying it."
 
 [[commands]]
 name = "mcp"
