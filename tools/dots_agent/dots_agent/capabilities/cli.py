@@ -70,6 +70,7 @@ def cmd_skills(argv: list[str]) -> int:
     update.add_argument("name", nargs="?")
     update.add_argument("--plan", action="store_true")
     update.add_argument("--yes", action="store_true")
+    update.add_argument("--evaluate", action="store_true")
     update.add_argument("--candidate", default="")
     known = sub.add_parser("known")
     known.add_argument("name")
@@ -139,6 +140,20 @@ def cmd_skills(argv: list[str]) -> int:
         if not args.name or not candidate.is_dir():
             print("update requires NAME and --candidate DIR (staged; not a blind npx update)", file=sys.stderr)
             return 2
+        if args.evaluate:
+            from dots_agent.capabilities.experiments import evaluate_skill_update
+            from dots_agent.evals.storage import EvalStore
+
+            store_root = os.environ.get("DOTS_EVAL_STORE", "").strip()
+            store = EvalStore(Path(store_root)) if store_root else None
+            result = evaluate_skill_update(args.name, candidate, store=store)
+            print(f"Skill: {result.get('name')}")
+            print(f"Recommendation: {result.get('recommendation')}")
+            print("Security:")
+            print(f"  {result.get('security') or 'FINDINGS'}")
+            print("No update was applied.")
+            print("Use --yes separately to apply.")
+            return 0 if result.get("recommendation") != "SECURITY_BLOCKED" else 1
         if args.yes and not args.plan:
             result = apply_update(args.name, candidate)
         else:
@@ -320,6 +335,226 @@ def _print_mcp(row: dict) -> None:
         print(f"  {name} {state}")
 
 
+def _store_from_env():
+    from dots_agent.evals.storage import EvalStore
+
+    raw = os.environ.get("DOTS_EVAL_STORE", "").strip()
+    if not raw:
+        raw = str(Path.home() / ".local" / "state" / "dots" / "agents" / "evals")
+    return EvalStore(Path(raw))
+
+
+def cmd_intelligence(argv: list[str]) -> int:
+    from dots_agent.capabilities.evidence import evidence_is_stale, explain, recommend, summarize_records
+    from dots_agent.capabilities.experiments import (
+        experiment_path,
+        file_sha256,
+        find_experiment,
+        fingerprint_for,
+        fingerprint_id,
+        load_policy,
+        run_simulated,
+        validate_registry,
+    )
+    from dots_agent.capabilities.load import mcp_rows
+    from dots_agent.capabilities.mcp_plane import safe_decision
+    from dots_agent.evals.registry import registry_path
+
+    parser = argparse.ArgumentParser(prog="dots agent capabilities")
+    sub = parser.add_subparsers(dest="action", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--task-class", default="")
+    common.add_argument("--json", action="store_true")
+    common.add_argument("--profile", default="")
+    ev = sub.add_parser("eval", parents=[common])
+    ev.add_argument("capability")
+    ev.add_argument("--suite", default="standard")
+    ev.add_argument("--runs", type=int, default=None)
+    ev.add_argument("--simulate", action="store_true")
+    ev.add_argument("--local", action="store_true")
+    ev.add_argument("--remote", action="store_true")
+    ev.add_argument("--resume", action="store_true")
+    ev.add_argument("--scenario", default="")
+    for name in ("results", "compare", "explain"):
+        cmd = sub.add_parser(name, parents=[common])
+        cmd.add_argument("capability")
+        cmd.add_argument("--history", action="store_true")
+    rec = sub.add_parser("recommend", parents=[common])
+    rec.add_argument("--history", action="store_true")
+    args = parser.parse_args(argv)
+    if args.action == "eval":
+        if args.remote:
+            print("Refusing remote capability evaluation. No paid call was made.", file=sys.stderr)
+            return 2
+        if not args.simulate:
+            print(
+                "Local model capability evaluation is unavailable. Re-run with --simulate. No remote call was made.",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            result = run_simulated(
+                args.capability,
+                task_class=args.task_class or None,
+                runs=args.runs,
+                scenario=args.scenario or None,
+                store=_store_from_env(),
+                resume=args.resume,
+            )
+        except (KeyError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(result, indent=2, default=str))
+        else:
+            print(result.get("status") or result.get("recommendation"))
+            print(f"capability {result.get('capability')}")
+            print("No profile was changed.")
+        return 0 if result.get("ok", True) else 1
+    policy = load_policy()
+    store = _store_from_env()
+    registry_hash = file_sha256(registry_path(dots_root()))
+    experiment_hash = file_sha256(experiment_path())
+
+    def _eligible(capability: str) -> bool:
+        kind, name = capability.split(":", 1)
+        if kind != "mcp":
+            return True
+        row = next((item for item in mcp_rows() if item.get("id") == name), None)
+        if row is None:
+            return False
+        ok, _reason = safe_decision(row)
+        modes = [str(item) for item in (row.get("allowed_modes") or [])]
+        return ok and "safe" in modes
+
+    def _current(capability: str, rows: list[dict]) -> tuple[list[dict], list[dict]]:
+        try:
+            current_id = fingerprint_id(fingerprint_for(capability))
+        except ValueError:
+            current_id = ""
+        current: list[dict] = []
+        historical: list[dict] = []
+        for row in rows:
+            stale = evidence_is_stale(
+                row,
+                current_fingerprint=current_id,
+                registry_hash=registry_hash,
+                policy_version=int(policy["policy_version"]),
+                max_age_days=int(policy["max_age_days"]),
+                experiment_hash=experiment_hash,
+            )
+            (historical if stale else current).append(row)
+        return current, historical
+
+    if args.action == "recommend":
+        registry = validate_registry()
+        lines = [f"Profile: {args.profile or 'active'}", "", "Advisory only. No profile was changed.", ""]
+        for row in registry["experiments"]:
+            capability = str(row.get("capability") or "")
+            stored = store.capability_attempts(experiment_id=str(row.get("id")))
+            stored = [item for item in stored if item.get("comparison") != "update"]
+            current, historical = _current(capability, stored)
+            chosen = stored if args.history else current
+            if not _eligible(capability):
+                state = "INELIGIBLE"
+            else:
+                stats = summarize_records(chosen, policy=policy)
+                state = recommend(stats, policy, stale=bool(historical) and not current and not args.history)
+            lines.append(f"{capability}  {row.get('task_class')}  {state}")
+        text = "\n".join(lines)
+        print(text)
+        return 0
+    rows = store.capability_attempts()
+    rows = [row for row in rows if row.get("capability_id") == args.capability]
+    if not args.history:
+        rows = [row for row in rows if row.get("comparison") != "update"]
+    if args.task_class:
+        rows = [row for row in rows if row.get("task_class") == args.task_class]
+    current_rows, historical_rows = _current(args.capability, rows)
+    chosen = rows if args.history else current_rows
+    stats = summarize_records(chosen, policy=policy)
+    try:
+        experiment = find_experiment(args.capability, task_class=args.task_class or None)
+        task_class = str(experiment.get("task_class"))
+    except KeyError:
+        task_class = args.task_class or "unknown"
+    if not _eligible(args.capability):
+        state = "INELIGIBLE"
+    else:
+        state = recommend(stats, policy, stale=bool(historical_rows) and not current_rows and not args.history)
+    if args.action == "explain":
+        text = "\n".join(explain(args.capability, task_class, stats, policy, state))
+        if args.history:
+            text += f"\nHistorical rows included: {len(historical_rows)}"
+        else:
+            text += f"\nExcluded stale rows: {len(historical_rows)}"
+    elif args.action == "compare":
+        text = "\n".join(
+            [
+                args.capability,
+                f"task class {task_class}",
+                f"success delta {stats.get('success_delta')}",
+                f"token delta {stats.get('median_input_token_delta')}",
+                f"latency delta {stats.get('median_duration_delta')}",
+                f"confidence {stats.get('confidence')}",
+                f"recommendation {state}",
+            ]
+        )
+    else:
+        text = "\n".join(explain(args.capability, task_class, stats, policy, state))
+    if args.json:
+        print(json.dumps({"recommendation": state, "stats": stats, "task_class": task_class, "excluded_stale": len(historical_rows)}, indent=2, default=str))
+    else:
+        print(text)
+    return 0
+
+
+def cmd_bundles(argv: list[str]) -> int:
+    from dots_agent.capabilities.bundles import audit_bundles, load_bundles, permission_union, plan_bundle
+
+    parser = argparse.ArgumentParser(prog="dots agent bundles")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("list")
+    sub.add_parser("status")
+    sub.add_parser("audit")
+    show = sub.add_parser("show")
+    show.add_argument("bundle_id")
+    plan = sub.add_parser("plan")
+    plan.add_argument("bundle_id")
+    plan.add_argument("--profile", default="")
+    args = parser.parse_args(argv)
+    if args.action == "audit":
+        report = audit_bundles()
+        for item in report["errors"]:
+            print(f"ERROR {item}")
+        print(f"errors={len(report['errors'])} warnings={len(report['warnings'])}")
+        return 1 if report["errors"] else 0
+    rows = load_bundles()
+    if args.action == "list":
+        if not rows:
+            print("No production bundles are curated.")
+        for row in rows:
+            print(row.get("id"))
+        return 0
+    if args.action == "status":
+        report = audit_bundles(rows)
+        print(f"bundles {len(rows)}")
+        print(f"errors {len(report['errors'])}")
+        print("No changes made.")
+        return 0
+    if args.action == "show":
+        row = next((item for item in rows if item.get("id") == args.bundle_id), None)
+        if row is None:
+            print(f"unknown bundle: {args.bundle_id}", file=sys.stderr)
+            return 1
+        print(json.dumps({"bundle": row, "permissions": permission_union(row)}, indent=2))
+        return 0
+    planned = plan_bundle(args.bundle_id, desired_skills=set(), desired_mcp=set())
+    print(json.dumps(planned, indent=2))
+    print("No changes made.")
+    return 0 if planned.get("ok") else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -329,11 +564,16 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: dots agent capabilities | dots skills | dots mcp | dots check runtimes")
         return 0
     if head == "capabilities":
+        rest = argv[1:]
+        if rest and rest[0] in {"eval", "results", "compare", "explain", "recommend"}:
+            return cmd_intelligence(rest)
         parser = argparse.ArgumentParser(prog="dots agent capabilities")
         parser.add_argument("--json", action="store_true")
         parser.add_argument("--profile", default="")
-        parsed = parser.parse_args(argv[1:])
+        parsed = parser.parse_args(rest)
         return cmd_capabilities(parsed.json, parsed.profile or None)
+    if head == "bundles":
+        return cmd_bundles(argv[1:])
     if head == "runtimes":
         parser = argparse.ArgumentParser(prog="dots check runtimes")
         parser.add_argument("--profile", default="")

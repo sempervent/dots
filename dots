@@ -2413,6 +2413,8 @@ DOTS Agent Harness
 
   ./dots agent status          Local executor / gateway / sandbox policy
   ./dots agent doctor          Diagnostics (SET/UNSET; sandbox FAIL/WARN/OK)
+  ./dots agent capabilities    Inventory plus advisory capability evidence
+  ./dots agent bundles audit   Curated bundle relationships (read only)
   ./dots agent sandbox status  Sandbox provider / backends / MCP allowlist
   ./dots agent models          Local + remote routing summary
   ./dots agent scout …         Cheapest qualifying OpenRouter model
