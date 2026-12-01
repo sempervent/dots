@@ -19,19 +19,46 @@ def intelligence_banner(schema_version: int) -> str | None:
     return "Capability intelligence unavailable. Capability inventory remains usable."
 
 
-def evaluation_preview(capability: str, *, task_class: str = "debugging", runs: int = 5, remote: bool = False) -> str:
-    mode = "remote" if remote else "local"
+def evaluation_preview(
+    capability: str,
+    *,
+    task_class: str = "debugging",
+    runs: int = 5,
+    mode: str = "local",
+    provider: str = "local",
+    model: str = "configured local model",
+) -> str:
+    if mode == "simulation":
+        return "\n".join(
+            [
+                "Developer Simulation",
+                f"Capability {capability}",
+                f"Task class {task_class}",
+                f"Pairs {runs}",
+                "SIMULATION ONLY",
+                "Not eligible for production recommendation.",
+                "This view does not treat simulation as effectiveness evidence.",
+            ]
+        )
+    if mode == "remote":
+        return "\n".join(
+            [
+                "Remote paid evaluation is CLI-only",
+                f"Capability {capability}",
+                "Pass --remote --model --budget and confirm with --yes.",
+                "This view will not start a paid run.",
+            ]
+        )
     return "\n".join(
         [
-            "Run evaluation preview",
+            "Run Local Evaluation",
             f"Capability {capability}",
             f"Task class {task_class}",
+            f"Provider {provider}",
+            f"Model {model}",
             f"Pairs {runs}",
-            "Executor simulated",
-            f"Mode {mode}",
-            "Estimated maximum spend 0",
-            "Security sandbox remains authoritative",
-            "Confirm to run a local simulation. Remote evaluation is not started from this view.",
+            "Local compute will be used. No remote spend.",
+            "Confirm to start a sandboxed local evaluation.",
         ]
     )
 
@@ -76,6 +103,8 @@ def _evidence_lines(inventory: dict) -> list[str]:
         name = row.get("name") or row.get("id")
         freshness = row.get("freshness") or "none"
         lines.append(f"{name}  freshness {freshness}")
+        lines.append("Observed evidence:")
+        lines.append(f"Simulation: {row.get('simulation') or 'not considered'}")
         for task_class, stats in evidence.items():
             state = recommendation.get(task_class) or "INSUFFICIENT_EVIDENCE"
             if not stats:
@@ -136,7 +165,7 @@ class CapabilitiesPane(Vertical):
             yield Button("Save", id="cap-save")
             yield Button("Cancel", id="cap-cancel")
         with Horizontal(id="cap-eval-actions"):
-            yield Button("Run evaluation", id="cap-eval")
+            yield Button("Run Local Evaluation", id="cap-eval")
             yield Button("Confirm local", id="cap-eval-confirm")
         yield Static("Loading capability registry…", id="cap-summary")
         yield Static("", id="cap-detail")
@@ -190,8 +219,8 @@ class CapabilitiesPane(Vertical):
             self.preview = evaluation_preview(capability)
             self._paint()
         elif button == "cap-eval-confirm":
-            if self.preview.startswith("Run evaluation preview") and "Mode local" in self.preview:
-                self.preview = self.preview + "\n\nConfirmed local simulation. No profile was changed. No remote call was made."
+            if self.preview.startswith("Run Local Evaluation"):
+                self.preview = self.preview + "\n\nConfirmed local evaluation. No profile was changed. No remote call was made."
             self._paint()
         elif button == "cap-save":
             self._save()

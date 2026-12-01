@@ -34,8 +34,10 @@ Fixtures: `tools/dots_agent/dots_agent/evals/fixtures/`
 ./dots agent eval import-openrouter   # optional secondary evidence only
 ```
 
-Remote/paid evals require explicit `--remote` and `--budget`. Normal CI uses
-mock/oracle solvers only.
+Remote/paid evals require explicit `--remote` and `--budget`. `dots agent eval
+run --local` uses `PiEvalSolver`. CI does not request `--local`, so it keeps
+`MockSolver`. `--solver oracle`, `--solver fail`, and `--solver noop` remain
+for tests.
 
 ## Evidence storage
 
@@ -66,5 +68,7 @@ workspace. Fixtures use synthetic credentials only.
 `configs/agents/evals/capabilities.toml` points at these task ids. A capability
 experiment stores paired attempts under `capability/attempts.jsonl` in the same
 eval store. It does not replace model-routing evidence and it does not copy
-scorer answers into the agent prompt. Simulation (`--simulate`) is the offline
-path. See [Capability intelligence](capability-intelligence.md).
+scorer answers into the agent prompt. `--local` and a budgeted `--remote` run
+record `evidence_source = observed`. `--simulate` records `simulation` and is
+excluded from production recommendations. See
+[Capability intelligence](capability-intelligence.md).

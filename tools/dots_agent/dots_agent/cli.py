@@ -985,7 +985,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev_run.add_argument("--budget", type=float, default=None)
     ev_run.add_argument("--task-class", default=None)
     ev_run.add_argument("--task", action="append", default=[])
-    ev_run.add_argument("--solver", default="oracle", choices=["oracle", "fail", "noop"])
+    ev_run.add_argument("--solver", default=None, choices=["oracle", "fail", "noop", "pi"])
     ev_run.add_argument("--preserve", action="store_true")
     ev_run.add_argument("--require-sandbox", action="store_true")
     ev_res = ev_sub.add_parser("results", help="Summarize stored eval results")

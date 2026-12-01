@@ -9,6 +9,7 @@ task_class = "debugging"
 tasks = ["python-off-by-one", "python-none-guard", "python-sort-stable"]
 minimum_pairs = 5
 metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
+# Diagnosis fixtures. Live evaluation is meaningful for this skill.
 
 [[experiments]]
 id = "security-audit-debugging"
@@ -16,6 +17,8 @@ capability = "skill:security-audit"
 task_class = "debugging"
 tasks = ["python-off-by-one", "python-none-guard"]
 minimum_pairs = 5
+# No seeded security-defect fixture is curated. Do not collect live evidence here.
+observed = false
 metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
 
 [[experiments]]
@@ -24,6 +27,8 @@ capability = "skill:code-simplifier"
 task_class = "coding"
 tasks = ["python-add-function", "python-clamp"]
 minimum_pairs = 5
+# These coding tasks do not measure complexity reduction. Live evaluation is refused.
+observed = false
 metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
 
 [[experiments]]
@@ -32,6 +37,8 @@ capability = "mcp:dots-model-scout"
 task_class = "repo_navigation"
 tasks = ["find-dispatch", "find-constant"]
 minimum_pairs = 5
+# Repository navigation does not give the scout a model-selection decision.
+observed = false
 metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]
 
 [[experiments]]
@@ -40,4 +47,6 @@ capability = "mcp:drawthings"
 task_class = "tool_use"
 tasks = ["edit-target-file", "create-marker"]
 minimum_pairs = 5
+# File-edit fixtures do not exercise image generation. Safe mode also blocks this server.
+observed = false
 metrics = ["success", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "tool_calls"]

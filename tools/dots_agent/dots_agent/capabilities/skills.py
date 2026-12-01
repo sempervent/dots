@@ -225,6 +225,13 @@ def manifest_errors(root: Path | None = None) -> list[str]:
             errors.append(f"{name}: unknown source_id {source_id}")
         if source_id and not str(sources.get(source_id, {}).get("ref") or ""):
             errors.append(f"{name}: source {source_id} has no reviewed ref")
+        if row.get("enabled", True):
+            src = source_for(row, root)
+            repo = str(src.get("repo") or row.get("source") or "")
+            local = repo in {"", "local"} or repo.startswith("local") or str(row.get("source") or "").startswith("local")
+            reviewed = str(src.get("ref") or "")
+            if not local and (not reviewed or reviewed in {"main", "master"}):
+                errors.append(f"{name}: enabled remote skill has no reviewed source ref")
     return errors
 
 

@@ -18,7 +18,7 @@ There is no second inventory. The view is computed:
 ./dots agent capabilities --json
 ```
 
-The default target is the active profile. `--profile` reads that profile's effective components, skills, and MCP servers and reports `active: false` when it is not the active profile. `safe_default` on an MCP record is review metadata; it does not make the server desired. JSON is `schema_version` 2. It still includes `profile`, `skills`, `mcp`, `clients`, `models`, `runtime`, and `summary`, and it adds `bundles` and `evidence_summary` plus per-row evidence, recommendation, and freshness. The Agent Capabilities tab edits the profile currently open in the TUI. Evidence and recommendations are advisory. See [Capability intelligence](capability-intelligence.md).
+The default target is the active profile. `--profile` reads that profile's effective components, skills, and MCP servers and reports `active: false` when it is not the active profile. `safe_default` on an MCP record is review metadata; it does not make the server desired. JSON is `schema_version` 2. It still includes `profile`, `skills`, `mcp`, `clients`, `models`, `runtime`, and `summary`, and it adds `bundles` and `evidence_summary` plus per-row evidence, recommendation, and freshness. Recommendations use observed evidence. Simulation is reported separately and is not treated as effectiveness. The Agent Capabilities tab edits the profile currently open in the TUI. Evidence and recommendations are advisory. See [Capability intelligence](capability-intelligence.md).
 
 ## States
 

@@ -219,6 +219,7 @@ def test_invalid_client_config_aborts_before_mutation(tmp_path: Path):
 
 
 def test_status_never_prints_secret_values(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.setenv("DOTS_DIR", str(ROOT))
     monkeypatch.setenv("OPENROUTER_API_KEY", "SUPER_SECRET_TEST")
     monkeypatch.setenv("GITHUB_TOKEN", "SUPER_SECRET_TEST")
     from dots_agent.capabilities.cli import main
@@ -348,6 +349,7 @@ def test_mcp_plan_follows_requested_profile_not_safe_default(monkeypatch: pytest
 
 
 def test_skill_status_uses_desired_state(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.setenv("DOTS_DIR", str(ROOT))
     monkeypatch.setenv("DOTS_CAPABILITY_COMPONENTS", "skills")
     monkeypatch.setenv("DOTS_CAPABILITY_SKILLS", "")
     monkeypatch.setenv("DOTS_CAPABILITY_MCP_EXPLICIT", "1")

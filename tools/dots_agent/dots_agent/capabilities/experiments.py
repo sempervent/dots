@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +24,18 @@ from dots_agent.capabilities.load import (
     skill_rows,
 )
 from dots_agent.capabilities.mcp_plane import permissions, safe_decision
-from dots_agent.capabilities.skills import content_hash, source_for, static_review, validate_skill_dir
-from dots_agent.evals.registry import TASK_CLASSES, fixtures_root, load_registry, registry_path
+from dots_agent.capabilities.skills import (
+    content_hash,
+    source_for,
+    static_review,
+    validate_skill_dir,
+)
+from dots_agent.evals.registry import (
+    TASK_CLASSES,
+    fixtures_root,
+    load_registry,
+    registry_path,
+)
 from dots_agent.evals.storage import EvalStore
 from dots_agent.secrets import redact
 
@@ -228,11 +240,23 @@ def skill_fingerprint(name: str, *, root: Path | None = None, content: Path | No
     row = next((item for item in skill_rows(root) if item.get("name") == name), {})
     src = source_for(row, root) if row else {}
     digest = directory_hash(content) if content else None
+    reviewed = src.get("ref") or None
+    installed_ref = None
+    if content is not None:
+        from dots_agent.capabilities.skills import installed_skill_dir, load_state
+
+        installed = installed_skill_dir(name)
+        if installed is not None and content.resolve() == installed.resolve():
+            recorded = (load_state().get("skills") or {}).get(name) or {}
+            installed_ref = recorded.get("ref") or None
     return {
         "kind": "skill",
         "id": name,
         "repo": src.get("repo"),
-        "ref": src.get("ref"),
+        "source_repo": src.get("repo"),
+        "ref": reviewed,
+        "reviewed_ref": reviewed,
+        "installed_ref": installed_ref,
         "content_hash": digest,
     }
 
@@ -427,6 +451,7 @@ def simulate_pairs(
                     "provider": shared["provider"],
                     "executor": shared["executor"],
                     "execution_mode": "simulate",
+                    "evidence_source": "simulation",
                     "started_at": now + index + (position / 10),
                     "duration_ms": duration,
                     "success": bool(passed),
@@ -537,6 +562,377 @@ def run_simulated(
         "fingerprint": fingerprint,
         "applied": False,
         "remote": False,
+        "evidence_source": "simulation",
+        "notice": "SIMULATION ONLY. Not eligible for production recommendation.",
+    }
+
+
+def _local_unavailable(local: Any) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "status": "LOCAL_EVALUATION_UNAVAILABLE",
+        "provider": getattr(local, "name", None) or "none",
+        "endpoint": getattr(local, "base_url", None) or "",
+        "reason": getattr(local, "detail", None) or "provider unreachable",
+        "remote": False,
+        "applied": False,
+    }
+
+
+def _arm_skills(
+    kind: str,
+    name: str,
+    arm: str,
+    *,
+    treatment_arm: str,
+    skill_dirs: dict[str, dict[str, Path]] | None,
+) -> dict[str, Path]:
+    if skill_dirs is not None:
+        return dict(skill_dirs.get(arm) or {})
+    if kind != "skill" or arm != treatment_arm:
+        return {}
+    from dots_agent.capabilities.skills import installed_skill_dir
+
+    installed = installed_skill_dir(name)
+    if installed is None:
+        return {}
+    return {name: installed}
+
+
+def _write_arm_models(home: Path, *, mode: str, local: Any | None, remote_model: str | None) -> None:
+    path = home / ".pi" / "agent" / "models.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if mode == "remote":
+        from dots_agent.secrets import load_litellm_master_key
+
+        key = load_litellm_master_key() or ""
+        document = {
+            "providers": {
+                "litellm": {
+                    "baseUrl": "http://127.0.0.1:4000/v1",
+                    "api": "openai-completions",
+                    "apiKey": key,
+                    "models": [
+                        {
+                            "id": remote_model,
+                            "name": remote_model,
+                            "reasoning": False,
+                            "input": ["text"],
+                            "cost": {"input": 0.0, "output": 0.0, "cacheRead": 0.0, "cacheWrite": 0.0},
+                            "contextWindow": 128000,
+                            "maxTokens": 4096,
+                        }
+                    ],
+                }
+            }
+        }
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        return
+    if local is not None and getattr(local, "healthy", False):
+        from dots_agent.pi_models import merge_local_provider
+
+        merge_local_provider(local, path=path)
+
+
+def run_observed(
+    capability: str,
+    *,
+    mode: str = "local",
+    runs: int | None = None,
+    store: EvalStore,
+    root: Path | None = None,
+    model: str | None = None,
+    budget: float | None = None,
+    approved: bool = False,
+    solver_factory: Callable[..., Any] | None = None,
+    skill_dirs: dict[str, dict[str, Path]] | None = None,
+    comparison: str | None = None,
+    per_attempt_estimate: float = 0.02,
+    task_class: str | None = None,
+    tasks: list[str] | None = None,
+) -> dict[str, Any]:
+    """Execute paired arms with a real solver. Simulation is not a fallback."""
+    from dots_agent.budget import Budget
+    from dots_agent.config import load_config
+    from dots_agent.evals.pi_solver import PiEvalSolver, classify_failure
+    from dots_agent.evals.runner import prepare_workdir
+    from dots_agent.evals.scorers import score_task
+    from dots_agent.pi_models import resolve_pi_selection
+    from dots_agent.providers import detect_local
+
+    root = root or dots_root()
+    report = validate_registry(root)
+    if not report["ok"]:
+        raise ValueError("; ".join(report["errors"]))
+    experiment = find_experiment(capability, task_class=task_class, root=root) if comparison != "update" else {
+        "id": f"update-{capability.split(':', 1)[-1]}",
+        "capability": capability,
+        "task_class": task_class or "debugging",
+        "tasks": list(tasks or ["python-off-by-one", "python-none-guard"]),
+        "minimum_pairs": 5,
+        "observed": True,
+    }
+    if comparison != "update" and experiment.get("observed") is False:
+        return {
+            "ok": False,
+            "status": "EXPERIMENT_UNFIT",
+            "reason": "this experiment cannot exercise the capability",
+            "capability": capability,
+            "applied": False,
+            "remote": mode == "remote",
+        }
+    kind, name = parse_capability(capability)
+    if kind == "mcp" and comparison != "update":
+        probe = write_experiment_mcp(store.root / "capability" / "probe-mcp.json", [name], mode="safe", root=root)
+        if name not in probe["included"]:
+            reason = next((item["reason"] for item in probe["blocked"] if item["id"] == name), "ineligible")
+            return {
+                "ok": False,
+                "status": "EXPERIMENT_INELIGIBLE",
+                "recommendation": "INELIGIBLE",
+                "reason": reason,
+                "capability": capability,
+                "applied": False,
+            }
+    if mode == "remote":
+        if not model:
+            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires --model", "applied": False, "remote": True}
+        if budget is None:
+            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires --budget", "applied": False, "remote": True}
+        if not approved:
+            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires confirmation", "applied": False, "remote": True}
+        target_runs = runs if runs is not None else int(experiment.get("minimum_pairs") or 5)
+        upper = target_runs * 2 * per_attempt_estimate
+        if upper > float(budget):
+            return {
+                "ok": False,
+                "status": "REFUSED",
+                "reason": "estimated maximum spend exceeds budget",
+                "upper_bound_usd": upper,
+                "budget": budget,
+                "applied": False,
+                "remote": True,
+            }
+        from dots_agent.secrets import load_litellm_master_key
+
+        if solver_factory is None and not load_litellm_master_key():
+            return {
+                "ok": False,
+                "status": "REFUSED",
+                "reason": "LiteLLM gateway credential is unset. OpenRouter was not contacted.",
+                "applied": False,
+                "remote": True,
+            }
+        local = None
+        provider = "litellm"
+        model_id = model
+        endpoint = "http://127.0.0.1:4000/v1"
+    else:
+        local = None if solver_factory is not None else detect_local(load_config())
+        if solver_factory is None and (local is None or not local.healthy):
+            return _local_unavailable(local)
+        if solver_factory is None:
+            selection = resolve_pi_selection(local)
+            provider = str(selection.get("provider") or "")
+            model_id = str(selection.get("model") or "")
+            endpoint = str(selection.get("endpoint") or "")
+        else:
+            provider, model_id, endpoint = "test", "fake-local", "http://127.0.0.1"
+        target_runs = runs if runs is not None else int(experiment.get("minimum_pairs") or 5)
+        upper = 0.0
+    if kind == "skill" and skill_dirs is None:
+        from dots_agent.capabilities.skills import installed_skill_dir
+
+        if installed_skill_dir(name) is None:
+            return {
+                "ok": False,
+                "status": "LOCAL_EVALUATION_UNAVAILABLE" if mode == "local" else "REFUSED",
+                "reason": "treatment skill is not installed",
+                "applied": False,
+                "remote": mode == "remote",
+            }
+    left_arm, right_arm = ("current", "candidate") if comparison == "update" else ("baseline", "treatment")
+    fingerprint = fingerprint_for(capability, root=root)
+    registry_hash = file_sha256(registry_path(root))
+    experiment_hash = file_sha256(experiment_path(root)) if comparison != "update" else "update"
+    policy = load_policy(root)
+    commit = dots_commit(root)
+    known = {task.id: task for task in load_registry(registry_path(root))}
+    tasks = [str(item) for item in experiment.get("tasks") or []]
+    conditions = conditions_for(
+        model=model_id,
+        provider=provider,
+        executor="pi" if solver_factory is None else "fake",
+        sandbox=True,
+    )
+    conditions["execution_mode"] = mode
+    conditions["context_window"] = 32768 if mode == "local" else 128000
+    conditions["max_output_tokens"] = 8192 if mode == "local" else 4096
+    budget_box = None
+    if mode == "remote" and budget is not None:
+        budget_box = Budget(session_budget_usd=float(budget), max_remote_calls=target_runs * 2)
+    records: list[dict[str, Any]] = []
+    completed_pairs = 0
+    stopped = None
+    live_root = store.root / "capability" / "live" / str(experiment.get("id"))
+    for index in range(target_runs):
+        if budget_box is not None and not budget_box.can_afford(per_attempt_estimate * 2):
+            stopped = "INCOMPLETE_BUDGET"
+            break
+        task_id = tasks[index % len(tasks)]
+        task = known.get(task_id)
+        if task is None:
+            return {"ok": False, "status": "HARNESS_FAILURE", "reason": f"unknown task {task_id}", "applied": False}
+        pair_id = f"{experiment.get('id')}-{time.strftime('%Y%m%d%H%M%S')}-{index:04d}"
+        order = [left_arm, right_arm] if index % 2 == 0 else [right_arm, left_arm]
+        pair_dir = live_root / pair_id
+        prepared: dict[str, tuple[Path, Path | None]] = {}
+        hashes: dict[str, str | None] = {}
+        fixture_src = fixtures_root(root) / task.fixture
+        for arm in (left_arm, right_arm):
+            work = pair_dir / arm / "work"
+            hidden = prepare_workdir(fixture_src, work)
+            prepared[arm] = (work, hidden)
+            hashes[arm] = directory_hash(work)
+        invalid = hashes[left_arm] != hashes[right_arm]
+        arm_rows: dict[str, dict[str, Any]] = {}
+        for position, arm in enumerate(order):
+            work, hidden = prepared[arm]
+            home = pair_dir / arm / "home"
+            skills = _arm_skills(kind, name, arm, treatment_arm=right_arm, skill_dirs=skill_dirs)
+            project_skills(home, skills)
+            servers = [name] if kind == "mcp" and arm == right_arm else []
+            write_experiment_mcp(home / ".pi" / "agent" / "mcp.json", servers, mode="safe", root=root)
+            if solver_factory is None:
+                _write_arm_models(home, mode=mode, local=local, remote_model=model_id)
+            skill_args: list[str] = ["--no-context-files"]
+            for skill_name in skills:
+                skill_args.extend(["--skill", str(home / ".agents" / "skills" / skill_name)])
+            if budget_box is not None:
+                budget_box.reserve(per_attempt_estimate)
+            started = time.time()
+            failure = None
+            meta: dict[str, Any] = {}
+            success = False
+            status = "HARNESS_FAILURE"
+            try:
+                if solver_factory is None:
+                    solver = PiEvalSolver(
+                        provider=provider,
+                        model=model_id,
+                        home=home,
+                        endpoint=endpoint,
+                        extra_args=skill_args,
+                        known_servers=set(servers),
+                        require_sandbox=True,
+                    )
+                else:
+                    solver = solver_factory(home=home, provider=provider, model=model_id, skills=skills)
+                meta = solver.solve(task, work) or {}
+                if meta.get("ok") is False and meta.get("failure_class"):
+                    status = str(meta.get("failure_class"))
+                    failure = status
+                else:
+                    scored = score_task(work, task.scorer, task.expected, hidden_dir=hidden)
+                    success = bool(scored.get("passed"))
+                    status = "PASS" if success else "TASK_FAILURE"
+            except Exception as exc:  # noqa: BLE001 — classified, not stored raw
+                failure = classify_failure(str(exc))
+                status = failure
+                success = False
+            duration_ms = int((time.time() - started) * 1000)
+            if budget_box is not None:
+                actual = meta.get("actual_cost_usd")
+                budget_box.settle(per_attempt_estimate, float(actual) if actual is not None else per_attempt_estimate)
+            loaded = meta.get("skills_loaded")
+            invoked = meta.get("skills_invoked")
+            projected = set(skills)
+            observation = {
+                "availability": "available" if projected else "unavailable",
+                "presentation": "provided" if projected else "not_provided",
+                "load": "unknown" if loaded is None else ("loaded" if projected.intersection(loaded) else "not_loaded"),
+                "invocation": "unknown" if invoked is None else ("invoked" if projected.intersection(invoked) else "not_invoked"),
+            }
+            arm_rows[arm] = {
+                "schema_version": 1,
+                "record_type": "capability_attempt",
+                "experiment_id": experiment.get("id"),
+                "capability_id": capability,
+                "capability_fingerprint": fingerprint,
+                "fingerprint_id": fingerprint_id(fingerprint),
+                "pair_id": pair_id,
+                "arm": arm,
+                "order": position,
+                "task_id": task_id,
+                "task_class": experiment.get("task_class"),
+                "model": model_id,
+                "provider": provider,
+                "executor": "pi" if solver_factory is None else "fake",
+                "execution_mode": mode,
+                "evidence_source": "observed",
+                "started_at": started,
+                "duration_ms": duration_ms,
+                "success": success,
+                "result_status": "INVALID_PAIR" if invalid else status,
+                "failure_reason": failure,
+                "input_tokens": meta.get("input_tokens"),
+                "output_tokens": meta.get("output_tokens"),
+                "total_tokens": meta.get("total_tokens"),
+                "estimated_cost_usd": meta.get("estimated_cost_usd"),
+                "actual_cost_usd": meta.get("actual_cost_usd"),
+                "tool_calls": meta.get("tool_calls"),
+                "iterations": meta.get("iterations"),
+                "remote_calls": 1 if mode == "remote" else 0,
+                "dots_commit": commit,
+                "eval_registry_hash": registry_hash,
+                "experiment_registry_hash": experiment_hash,
+                "fixture_hash": hashes[arm],
+                "policy_version": policy["policy_version"],
+                "conditions": dict(conditions),
+                "valid": not invalid and failure not in {"sandbox_failure", "scorer_failure"},
+                "skill_observation": observation,
+                "comparison": comparison,
+            }
+        left = arm_rows[left_arm]["conditions"]
+        right = arm_rows[right_arm]["conditions"]
+        if left != right:
+            for row in arm_rows.values():
+                row["valid"] = False
+                row["result_status"] = "INVALID_PAIR"
+        for row in arm_rows.values():
+            store.append_capability_attempt(row)
+            records.append(row)
+        if any(row["failure_reason"] == "sandbox_failure" for row in arm_rows.values()):
+                return {
+                    "ok": False,
+                    "status": "HARNESS_FAILURE",
+                    "reason": "sandbox unavailable",
+                    "records": len(records),
+                    "applied": False,
+                    "remote": mode == "remote",
+                }
+        completed_pairs += 1
+        shutil.rmtree(pair_dir, ignore_errors=True)
+    status = stopped or ("COMPLETE" if completed_pairs >= int(experiment.get("minimum_pairs") or 1) and completed_pairs >= target_runs else "INCOMPLETE")
+    if target_runs < int(experiment.get("minimum_pairs") or 1):
+        status = stopped or "INCOMPLETE"
+    return {
+        "ok": True,
+        "status": status,
+        "experiment_id": experiment.get("id"),
+        "capability": capability,
+        "pairs": completed_pairs,
+        "records": len(records),
+        "fingerprint": fingerprint,
+        "applied": False,
+        "remote": mode == "remote",
+        "evidence_source": "observed",
+        "provider": provider,
+        "model": model_id,
+        "endpoint": endpoint,
+        "upper_bound_usd": upper,
+        "budget": budget,
     }
 
 
@@ -581,6 +977,11 @@ def evaluate_skill_update(
     store: EvalStore | None = None,
     runs: int = 5,
     home: Path | None = None,
+    mode: str = "local",
+    model: str | None = None,
+    budget: float | None = None,
+    approved: bool = False,
+    solver_factory: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Compare the installed skill with a staged candidate. Never applies it."""
     from dots_agent.capabilities.evidence import recommend_update
@@ -624,20 +1025,71 @@ def evaluate_skill_update(
         "tasks": ["python-off-by-one", "python-none-guard"] if name == "systematic-debugging" else ["python-add-function", "python-clamp"],
         "minimum_pairs": 5,
     }
-    records = simulate_pairs(
-        experiment,
-        runs=runs,
-        scenario="positive" if name == "systematic-debugging" else "neutral",
-        fingerprint=candidate_fp,
-        root=root,
-    )
-    for record in records:
-        record["comparison"] = "update"
-        record["current_fingerprint"] = current_fp
-        record["candidate_fingerprint"] = candidate_fp
-        if store is not None:
-            store.append_capability_attempt(record)
-    decision = recommend_update(records, policy=load_policy(root))
+    if mode == "simulate":
+        records = simulate_pairs(
+            experiment,
+            runs=runs,
+            scenario="positive" if name == "systematic-debugging" else "neutral",
+            fingerprint=candidate_fp,
+            root=root,
+        )
+        for record in records:
+            record["comparison"] = "update"
+            record["arm"] = "current" if record["arm"] == "baseline" else "candidate"
+            record["current_fingerprint"] = current_fp
+            record["candidate_fingerprint"] = candidate_fp
+            if store is not None:
+                store.append_capability_attempt(record)
+        decision = recommend_update(records, policy=load_policy(root))
+        decision["evidence_source"] = "simulation"
+    elif mode == "local" or mode == "remote":
+        if store is None:
+            return {
+                "name": name,
+                "applied": False,
+                "recommendation": "EVALUATION_UNAVAILABLE",
+                "reason": "no evidence store for live evaluation",
+                "evidence_source": "observed",
+            }
+        skill_dirs = {
+            "current": {name: current} if current is not None else {},
+            "candidate": {name: candidate},
+        }
+        live = run_observed(
+            f"skill:{name}",
+            mode=mode,
+            runs=runs,
+            store=store,
+            root=root,
+            model=model,
+            budget=budget,
+            approved=approved,
+            solver_factory=solver_factory,
+            skill_dirs=skill_dirs,
+            comparison="update",
+            task_class=str(experiment["task_class"]),
+            tasks=list(experiment["tasks"]),
+        )
+        if live.get("status") in {"LOCAL_EVALUATION_UNAVAILABLE", "REFUSED", "HARNESS_FAILURE"}:
+            return {
+                "name": name,
+                "applied": False,
+                "recommendation": "EVALUATION_UNAVAILABLE",
+                "reason": live.get("reason") or live.get("status"),
+                "status": live.get("status"),
+                "evidence_source": "observed",
+                "isolation": isolation,
+            }
+        records = [row for row in store.capability_attempts() if row.get("comparison") == "update"]
+        decision = recommend_update(records, policy=load_policy(root))
+        decision["evidence_source"] = "observed"
+    else:
+        return {
+            "name": name,
+            "applied": False,
+            "recommendation": "EVALUATION_UNAVAILABLE",
+            "reason": f"unknown evaluation mode {mode}",
+        }
     decision.update(
         {
             "name": name,

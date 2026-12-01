@@ -289,7 +289,7 @@ def build_zsh() -> str:
         "      elif (( CURRENT == 3 )) && [[ ${words[2]} == route ]]; then",
         "        _values 'route' --task --language --context --output --quality --max-cost --simulate --local --json --help",
         "      elif (( CURRENT == 3 )) && [[ ${words[2]} == capabilities ]]; then",
-        "        _values 'capabilities' eval results compare explain recommend --json --profile --simulate --local --remote --task-class --runs --history",
+        "        _values 'capabilities' eval results compare explain recommend --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history",
         "      elif (( CURRENT == 3 )) && [[ ${words[2]} == bundles ]]; then",
         "        _values 'bundles' list show status audit plan --profile",
         "      else",
@@ -550,7 +550,7 @@ _dots_complete() {{
     if [[ ${{COMP_CWORD}} -eq 2 ]]; then
       COMPREPLY=($(compgen -W "${{agent_subs}}" -- "${{cur}}"))
     elif [[ ${{sub}} == capabilities ]]; then
-      COMPREPLY=($(compgen -W "eval results compare explain recommend --json --profile --simulate --local --remote --task-class --runs --history" -- "${{cur}}"))
+      COMPREPLY=($(compgen -W "eval results compare explain recommend --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history" -- "${{cur}}"))
     elif [[ ${{sub}} == bundles ]]; then
       COMPREPLY=($(compgen -W "list show status audit plan --profile" -- "${{cur}}"))
     fi

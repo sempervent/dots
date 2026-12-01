@@ -1146,17 +1146,16 @@ def test_agent_capabilities_tab_stages_without_writing(isolated_env):
             await pilot.click("#cap-view-bundles")
             await pilot.pause()
             bundles = str(app.query_one("#cap-detail").render())
-            assert "No production bundles are curated." in bundles
+            assert "engineering-discipline" in bundles
             await pilot.click("#cap-eval")
             await pilot.pause()
             preview = str(app.query_one("#cap-detail").render())
-            assert "Run evaluation preview" in preview
-            assert "Mode local" in preview
-            assert "Estimated maximum spend 0" in preview
+            assert "Run Local Evaluation" in preview
+            assert "Local compute" in preview
             app.query_one("#cap-cancel").press()
             await pilot.pause()
             cancelled = str(app.query_one("#cap-detail").render())
-            assert "Run evaluation preview" not in cancelled
+            assert "Run Local Evaluation" not in cancelled
             await pilot.click("#cap-eval")
             await pilot.pause()
             app.query_one("#cap-eval-confirm").press()
@@ -1176,9 +1175,9 @@ def test_capability_intelligence_banner_and_preview():
     assert intelligence_banner(2) is None
     assert "unavailable" in (intelligence_banner(1) or "")
     preview = evaluation_preview("skill:systematic-debugging", task_class="debugging", runs=5)
-    assert "Mode local" in preview
-    assert "Estimated maximum spend 0" in preview
-    assert "remote" in evaluation_preview("mcp:dots-model-scout", remote=True).lower()
+    assert "Run Local Evaluation" in preview
+    assert "Local compute" in preview
+    assert "remote" in evaluation_preview("mcp:dots-model-scout", mode="remote").lower()
 
 
 def test_capability_save_targets_editing_profile_and_preserves_active():

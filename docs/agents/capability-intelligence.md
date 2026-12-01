@@ -113,8 +113,11 @@ A recommendation is for one capability, one task class, and one fingerprint.
 A debugging result is not reused as a documentation result.
 
 ```bash
+./dots agent capabilities eval skill:systematic-debugging --local --runs 5
 ./dots agent capabilities eval skill:systematic-debugging --simulate
-./dots agent capabilities results skill:systematic-debugging
+./dots agent capabilities eval skill:systematic-debugging \
+  --remote --model openrouter/provider/model --budget 0.25 --runs 2
+./dots agent capabilities results skill:systematic-debugging --source observed
 ./dots agent capabilities compare skill:systematic-debugging
 ./dots agent capabilities explain skill:systematic-debugging
 ./dots agent capabilities recommend --profile home
@@ -123,22 +126,47 @@ A debugging result is not reused as a documentation result.
 `recommend` is read only. Changing desired state is still `dots profile mutate`,
 `dots skills`, or `dots mcp`.
 
-Default evaluation does not call a remote model. `--remote` is refused by
-this command. `--simulate` is the offline path used in CI: pairing, storage,
-aggregation, recommendation, and freshness, with deterministic outcomes and
-no model call. A local model run is unavailable until an executor is
-configured; the command says so instead of spending money.
+`--local` runs the configured Ollama or llama.cpp model through `PiEvalSolver`
+and Pi's `--mode rpc` interface. Each arm gets a fresh fixture copy and an
+isolated `HOME`. The scorer stays outside the model. If no local provider is
+healthy the command returns `LOCAL_EVALUATION_UNAVAILABLE` and does not fall
+back to simulation, an oracle, or a remote model.
+
+`--remote` also requires `--model` and `--budget`. A terminal asks for
+confirmation unless `--yes` is set. A non-interactive run without `--yes` is
+refused. The estimated upper bound is pairs × 2 arms × the per-attempt
+estimate. If that bound exceeds the budget, the command is refused before the
+first paid request. Later pairs stop with `INCOMPLETE_BUDGET` when the
+remaining budget cannot cover the next pair. Completed pairs are kept. Pi
+talks to the local LiteLLM gateway. `OPENROUTER_API_KEY` is not placed in the
+experiment environment. The arm-local `models.json` holds the LiteLLM master
+key because Pi has no narrower gateway credential. That file is mode `0600`
+and is not copied into evidence.
+
+`--simulate` is labeled `evidence_source = simulation`. It prints
+`SIMULATION ONLY` and is not eligible for a production recommendation. Real
+local and remote runs are `observed`. Mock and oracle evals stay out of the
+capability evidence pool (`synthetic` if a record is ever stored that way).
+`results`, `explain`, `compare`, and `recommend` default to `--source observed`.
+
+`dots agent eval run --local` uses the same Pi solver. CI does not pass
+`--local`, so it keeps `MockSolver`. `--solver oracle`, `--solver fail`, and
+`--solver noop` remain available.
 
 ## Skill updates
 
 ```bash
-./dots skills update NAME --candidate PATH --evaluate
+./dots skills update NAME --candidate PATH --evaluate --local
+./dots skills update NAME --candidate PATH --evaluate --simulate
 ```
 
 The candidate is validated and statically reviewed before any trial. A
 structure or review failure is `SECURITY_BLOCKED` and does not run the
 comparison. A clean candidate is compared with the installed skill in two
 ephemeral homes. That is current versus candidate, not absent versus present.
+`--evaluate` defaults to `--local`. If no healthy local model exists the
+result is `EVALUATION_UNAVAILABLE`. It does not invent `UPDATE_RECOMMENDED`
+from simulation. `--simulate` is explicit and labeled simulation.
 `--evaluate` does not apply the candidate, including when `--yes` is also
 present. Apply remains a separate invocation.
 
@@ -147,31 +175,51 @@ Update states: `UPDATE_RECOMMENDED`, `UPDATE_NEUTRAL`, `UPDATE_HELD`,
 
 ## MCP reliability
 
-Passive observations can be written to the existing telemetry database when
-the caller supplies that database. Rows are metadata: server, event, status,
-latency, failure class. Prompts, tool arguments, and secrets are not stored.
+Passive observations are written to the telemetry database from
+`configs/agents/telemetry.toml` (or `DOTS_TELEMETRY_CONFIG`) when telemetry is
+enabled. Callers do not pass a database path. Rows are metadata: server,
+event, status, latency, failure class, and observation level. Prompts, tool
+arguments, tool results, and secrets are not stored. A disabled telemetry
+config is not turned on. Reliability is then `unavailable` with reason
+`telemetry_disabled`.
 
-`observation_level` is `probe`, `server`, or `tool_call`. A doctor probe does
-not become a tool-call success rate. If telemetry is not addressed, tool-call
-reliability is unavailable.
+`observation_level` is `probe`, `server`, `tool`, or `tool_call`. A doctor
+probe does not become a tool-call success rate. A tool event is attributed to
+a server only when the server id is unambiguous. Otherwise `server_id` is
+`unknown` and the level stays `tool`.
 
 ## Skill use and footprint
 
-Installed is not used. Unless the runtime reports that a skill was read or
-invoked, `usage_observation` is `unavailable`.
+Installed is not used. Observation has four levels: `availability`,
+`presentation`, `load`, and `invocation`. Pi 1.5.0 does not emit a skill-read
+or skill-invoke event, so load and invocation stay `unknown` unless such an
+event is actually present. Projecting a skill with `--skill` sets
+`presentation` to `provided`. That is not invocation. The response text is
+not searched for the skill name.
 
-The static footprint is the installed `SKILL.md` size and a `bytes/4` token
-estimate. Files under `references/`, `scripts/`, and `assets/` are not counted
-as always loaded. Observed reference tokens stay unavailable when the runtime
-does not report them.
+Token footprint is reported by method and those methods are not compared as
+if they were the same number:
+
+1. `paired_model_usage` — median treatment input tokens minus baseline input
+   tokens from observed pairs, when Pi reports usage.
+2. `provider_tokenizer` — only when the configured provider exposes a stable
+   tokenizer. The Ollama server on the development host returned 404 for
+   `/api/tokenize`, and no stable llama.cpp tokenizer was available, so this
+   release does not invent one.
+3. `bytes_div_4_estimate` — `SKILL.md` size divided by 4. This remains the
+   labeled static fallback.
+
+Files under `references/`, `scripts/`, and `assets/` are not counted as
+always loaded.
 
 ## Bundles
 
 `configs/agents/bundles.toml` lists relationships only. It does not copy skill
-or MCP definitions, and a bundle cannot contain a bundle. v1.15 ships no
-production bundle: no curated set currently has two constituents, a verified
-source, a pinned reviewed ref, and a permission model that is not already a
-single registry row. Test fixtures cover the audit.
+or MCP definitions, and a bundle cannot contain a bundle. The production
+bundle `engineering-discipline` groups four skills from the pinned
+`magnus919/agent-skills` revision: systematic-debugging,
+verification-methodology, implementation-planning, and spec-driven-development.
+Bundle detail can count constituent state. It does not average scores.
 
 ```bash
 ./dots agent bundles list

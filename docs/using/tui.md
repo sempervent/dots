@@ -18,10 +18,11 @@ The tab between Profile Editor and Profiles reads `dots agent capabilities` for 
 
 Filters: Skills, MCP, Clients, All, Problems, Updates, Bundles, Recommended, Evidence.
 
-Run evaluation shows a preview: capability, task class, pair count, executor,
-local or remote, estimated spend, and the security constraint. Confirm runs a
-local simulation only. Cancel drops it. The tab does not start a remote model
-run, and a recommendation does not enable, disable, or update a capability.
+Run Local Evaluation shows the provider, model, task class, and pair count.
+It uses local compute and does not spend money. Developer Simulation is
+labeled separately and is not effectiveness evidence. Remote paid evaluation
+stays on the CLI, where a model, a budget, and confirmation are required.
+A recommendation does not enable, disable, or update a capability.
 
 Enable and Disable stage a profile change. Preview shows the skill or MCP delta, client support, the resolved Node runtime, and a warning when a server can write remotely or to the filesystem. Save writes one profile mutation for the editing target. When that target is not the active profile, Save keeps the active profile pointer. Cancel drops the stage. The TUI does not start OAuth or create credentials.
 
