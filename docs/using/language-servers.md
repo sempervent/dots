@@ -88,6 +88,15 @@ Schema associations for Compose, GitHub Actions, and Kubernetes enhance YAML
 when online. The YAML server still provides syntax intelligence offline; remote
 schema downloads are not an installation dependency.
 
+## Neovim runtime
+
+The managed config in `configs/nvim/` requires Neovim 0.12 or newer because it uses `vim.lsp.config`. The contract is `configs/nvim/runtime.toml`. A distro `neovim` package older than that floor is present but unsatisfied; `./dots nvim doctor` says so. Setup places the pinned official Neovim release under `~/.local` when the native binary is missing or too old (the same user-local pattern as the LSP GitHub fallback). Ubuntu 24.04's Neovim 0.9.5 is the usual example. Plugin commits are pinned in `configs/nvim/lazy-lock.json`. Treesitter follows upstream `main` (`:TSUpdate` during plugin build only) and needs the `tree-sitter` CLI 0.26.1 or newer (`brew install tree-sitter-cli`, or the official release), not the Homebrew C library and not npm.
+
+```bash
+./dots nvim status
+./dots nvim doctor
+```
+
 ## Desired state
 
 Every provider starts with its health contract. A valid executable already on

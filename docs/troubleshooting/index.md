@@ -36,6 +36,19 @@ Backup of unmanaged collisions failed → apply **aborts** by design.
 
 See [Backup](../concepts/backup.md).
 
+## Neovim exits or doctor fails
+
+| Symptom | Checks |
+|---------|--------|
+| Lua error mentioning `vim.lsp` | Host Neovim is below 0.12. Run `./dots nvim doctor`. Setup installs the pinned official release under `~/.local` |
+| `tree-sitter CLI` missing | `brew install tree-sitter-cli`, or re-run setup so DOTS fetches the official binary into `~/.local/bin` |
+| Plugin sync failed | Read `~/.local/state/dots/nvim-lazy-sync.log`. The failure is not deferred |
+
+```bash
+./dots nvim doctor
+nvim --headless '+qa'
+```
+
 ## Links / shell config wrong after setup
 
 ```bash

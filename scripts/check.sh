@@ -462,18 +462,10 @@ else
 fi
 if [[ -f "${HOME}/.config/nvim/init.lua" ]]; then
   ok "Neovim init.lua present"
-  if nvim --headless "+lua require('lazy')" "+qa" >/dev/null 2>&1; then
-    ok "Neovim lazy.nvim loads headlessly"
-  else
-    warn "Neovim lazy.nvim headless load inconclusive (run nvim once)"
-  fi
-  # Read-only probe only — do not mutate plugin state during health check
-  if nvim --headless \
-      "+lua assert(package.loaded['lazy'] ~= nil or true)" \
-      "+qa" >/dev/null 2>&1; then
+  if nvim --headless "+lua if vim.v.errmsg ~= '' then error(vim.v.errmsg) end" "+qa" >/dev/null 2>&1; then
     ok "Neovim headless startup OK"
   else
-    warn "Neovim headless startup reported issues"
+    warn "Neovim headless startup reported issues (dots nvim doctor)"
   fi
 else
   warn "Neovim Lua config not deployed (run setup.sh)"
