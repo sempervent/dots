@@ -44,7 +44,7 @@ while IFS= read -r id; do [[ ${id} == mitmproxy ]] && net_mitm=1; done < <(dots_
 
 echo "=== status non-mutating ==="
 before_git="$(git -C "${ROOT}" rev-parse HEAD)"
-git_cfg="$(git -C "${ROOT}" rev-parse --absolute-git-dir)/config"
+git_cfg="$(git -C "${ROOT}" rev-parse --path-format=absolute --git-path config)"
 before_cfg="$(cksum "${git_cfg}" | awk '{print $1}')"
 before_tree="$(git -C "${ROOT}" status --porcelain)"
 had_jj=0
