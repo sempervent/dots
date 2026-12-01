@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from dots_agent.capabilities.inventory import build_inventory, doctor_lines, render_human
+from dots_agent.capabilities.profile_state import load_profile_state
 from dots_agent.capabilities.load import dots_root, known_mcp_ids, known_skill_ids, mcp_rows, skill_rows
 from dots_agent.capabilities.mcp_plane import audit_registry, doctor_row, permissions, search_registry
 from dots_agent.capabilities.runtime import resolve_node, satisfies_constraint
@@ -30,8 +31,8 @@ def _print_secret_safe(text: str) -> None:
     print(text, end="" if text.endswith("\n") else "\n")
 
 
-def cmd_capabilities(json_out: bool) -> int:
-    doc = build_inventory()
+def cmd_capabilities(json_out: bool, profile: str | None = None) -> int:
+    doc = build_inventory(profile=profile or None)
     if json_out:
         _print_secret_safe(json.dumps(doc, indent=2) + "\n")
     else:
@@ -39,9 +40,14 @@ def cmd_capabilities(json_out: bool) -> int:
     return 0
 
 
-def cmd_runtimes() -> int:
-    consumers = {part.strip() for part in os.environ.get("DOTS_CAPABILITY_COMPONENTS", "skills,pi,openrig").split(",") if part.strip()}
-    result = resolve_node(consumers, current=os.environ.get("DOTS_NODE_VERSION") or None)
+def cmd_runtimes(profile: str | None = None) -> int:
+    if "DOTS_CAPABILITY_COMPONENTS" in os.environ:
+        consumers = {part.strip() for part in os.environ.get("DOTS_CAPABILITY_COMPONENTS", "").split(",") if part.strip()}
+    else:
+        consumers = set(load_profile_state(profile=profile).get("components") or [])
+    from dots_agent.capabilities.inventory import current_node_version
+
+    result = resolve_node(consumers or {"skills", "pi", "openrig"}, current=current_node_version())
     print(json.dumps(result, indent=2))
     return 0 if result.get("ok") else 1
 
@@ -50,7 +56,8 @@ def cmd_skills(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="dots skills")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("list")
-    sub.add_parser("status")
+    status = sub.add_parser("status")
+    status.add_argument("--profile", default="")
     show = sub.add_parser("show")
     show.add_argument("name")
     find = sub.add_parser("find")
@@ -75,13 +82,18 @@ def cmd_skills(argv: list[str]) -> int:
             print(f"{row['name']}\t{row.get('group')}\t{row.get('source') or row.get('source_id')}")
         return 0
     if args.action == "status":
-        for row in rows:
-            name = str(row["name"])
-            installed = installed_skill_dir(name)
-            state = "installed" if installed else "missing"
-            if installed and name not in os.environ.get("DOTS_CAPABILITY_SKILLS", name):
-                state = "installed/inactive"
-            print(f"{name}\t{state}")
+        doc = build_inventory(profile=args.profile or None)
+        for row in doc["skills"]:
+            if row["desired"] and row["installed"]:
+                label = "DESIRED / INSTALLED"
+            elif row["desired"]:
+                label = "DESIRED / MISSING"
+            elif row["installed"]:
+                label = "INSTALLED / INACTIVE"
+            else:
+                label = "NOT DESIRED / MISSING"
+            via = ",".join(row.get("desired_via") or [])
+            print(f"{row['name']}\t{label}\t{via}")
         return 0
     if args.action == "show":
         row = next((r for r in rows if r.get("name") == args.name), None)
@@ -263,8 +275,19 @@ def cmd_mcp(argv: list[str]) -> int:
     if args.action in {"plan", "sync"}:
         from dots_agent.capabilities.clients import sync_clients
 
-        desired = [r for r in rows if r.get("safe_default") or r.get("id") in os.environ.get("DOTS_CAPABILITY_MCP", "").split(",")]
+        if "DOTS_CAPABILITY_MCP" in os.environ or "DOTS_CAPABILITY_MCP_EXPLICIT" in os.environ:
+            wanted = {part.strip() for part in os.environ.get("DOTS_CAPABILITY_MCP", "").split(",") if part.strip()}
+            profile_name = args.profile or "override"
+            profile_active = False
+        else:
+            state = load_profile_state(profile=args.profile or None)
+            wanted = set(state["mcp_include"]) - set(state["mcp_exclude"])
+            profile_name = (state.get("profile") or {}).get("name") or args.profile
+            profile_active = bool((state.get("profile") or {}).get("active"))
+        desired = [row for row in rows if str(row.get("id")) in wanted]
         result = sync_clients(desired, dry_run=args.dry_run or args.action == "plan")
+        result["profile"] = {"name": profile_name, "active": profile_active}
+        result["desired"] = [str(row.get("id")) for row in desired]
         print(json.dumps(result, indent=2))
         return 0 if result.get("ok") else 1
     if args.action == "audit":
@@ -306,9 +329,16 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: dots agent capabilities | dots skills | dots mcp | dots check runtimes")
         return 0
     if head == "capabilities":
-        return cmd_capabilities("--json" in argv[1:])
+        parser = argparse.ArgumentParser(prog="dots agent capabilities")
+        parser.add_argument("--json", action="store_true")
+        parser.add_argument("--profile", default="")
+        parsed = parser.parse_args(argv[1:])
+        return cmd_capabilities(parsed.json, parsed.profile or None)
     if head == "runtimes":
-        return cmd_runtimes()
+        parser = argparse.ArgumentParser(prog="dots check runtimes")
+        parser.add_argument("--profile", default="")
+        parsed = parser.parse_args(argv[1:])
+        return cmd_runtimes(parsed.profile or None)
     if head == "doctor":
         for key, value in doctor_lines():
             print(f"{key:28} {value}")

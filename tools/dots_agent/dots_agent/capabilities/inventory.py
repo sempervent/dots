@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from dots_agent.capabilities.load import (
     skill_rows,
 )
 from dots_agent.capabilities.mcp_plane import auth_status, doctor_row, permissions, safe_decision
+from dots_agent.capabilities.profile_state import load_profile_state
 from dots_agent.capabilities.runtime import resolve_node
 from dots_agent.capabilities.skills import (
     audit_skill,
@@ -30,33 +32,19 @@ from dots_agent.capabilities.skills import (
 SCHEMA_VERSION = 1
 
 
-def _selected_components(home: Path | None = None) -> set[str]:
-    """Best-effort desired components from the active profile pointer.
-
-    Tests pass DOTS_CAPABILITY_COMPONENTS=skills,pi to avoid reading a user profile.
-    """
-    override = os.environ.get("DOTS_CAPABILITY_COMPONENTS", "").strip()
-    if override:
-        return {part.strip() for part in override.split(",") if part.strip()}
-    return set()
-
-
-def _profile_lists(table: str) -> tuple[list[str], list[str]]:
-    raw = os.environ.get(f"DOTS_CAPABILITY_{table.upper()}", "")
-    include = [part.strip() for part in raw.split(",") if part.strip()]
-    exc = os.environ.get(f"DOTS_CAPABILITY_{table.upper()}_EXCLUDE", "")
-    exclude = [part.strip() for part in exc.split(",") if part.strip()]
-    return include, exclude
-
-
-def build_inventory(root: Path | None = None, home: Path | None = None) -> dict[str, Any]:
+def build_inventory(
+    root: Path | None = None,
+    home: Path | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
     root = root or dots_root()
     home = home or Path.home()
-    components = _selected_components(home)
-    skill_include, skill_exclude = _profile_lists("skills")
-    mcp_include, mcp_exclude = _profile_lists("mcp")
+    profile_state = load_profile_state(root=root, home=home, profile=profile)
+    components = set(profile_state["components"])
+    skill_include, skill_exclude = profile_state["skill_include"], profile_state["skill_exclude"]
+    mcp_include, mcp_exclude = profile_state["mcp_include"], profile_state["mcp_exclude"]
     provenance = effective_skills(
-        pack_ids={c for c in components if c in {"skills", "ai-skills", "frontend-skills", "archify"}},
+        pack_ids=set(profile_state["pack_ids"]),
         include=skill_include,
         exclude=skill_exclude,
         root=root,
@@ -116,9 +104,6 @@ def build_inventory(root: Path | None = None, home: Path | None = None) -> dict[
         )
 
     desired_mcp = [str(r["id"]) for r in mcp_rows(root) if str(r["id"]) in set(mcp_include) - set(mcp_exclude)]
-    # Curated servers with safe_default stay visible even when no profile env is set.
-    if not mcp_include and not os.environ.get("DOTS_CAPABILITY_MCP_EXPLICIT"):
-        desired_mcp = []
     mcp = []
     auth_needed = 0
     healthy_mcp = 0
@@ -156,7 +141,10 @@ def build_inventory(root: Path | None = None, home: Path | None = None) -> dict[
         )
 
     clients = client_report(home)
-    runtime = resolve_node(components or {"skills", "pi", "openrig"}, current=_current_node(), root=root)
+    installed_node = current_node_version()
+    runtime = resolve_node(components or {"skills", "pi", "openrig"}, current=installed_node, root=root)
+    runtime["installed"] = installed_node
+    runtime["replacement_needed"] = bool(runtime.get("replaced")) or (installed_node is None and bool(runtime.get("resolved")))
     trust_errors = len(manifest_errors(root))
     summary = {
         "skills": {
@@ -177,6 +165,8 @@ def build_inventory(root: Path | None = None, home: Path | None = None) -> dict[
     }
     return {
         "schema_version": SCHEMA_VERSION,
+        "profile": profile_state["profile"],
+        "profile_error": profile_state.get("error"),
         "skills": skills,
         "mcp": mcp,
         "clients": clients,
@@ -188,14 +178,29 @@ def build_inventory(root: Path | None = None, home: Path | None = None) -> dict[
     }
 
 
-def _current_node() -> str | None:
+def current_node_version() -> str | None:
+    """Return the installed Node version, or None when ``node`` is absent.
+
+    ``DOTS_NODE_VERSION`` is a test override. A leading ``v`` is stripped.
+    Finding the binary is not treated as version compliance.
+    """
     override = os.environ.get("DOTS_NODE_VERSION", "").strip()
     if override:
-        return override
+        return override.lstrip("v")
     node = shutil.which("node")
     if not node:
         return None
-    return None
+    proc = subprocess.run(
+        [node, "--version"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    text = (proc.stdout or "").strip().lstrip("v")
+    return text or None
 
 
 def render_human(doc: dict[str, Any]) -> str:
@@ -203,8 +208,12 @@ def render_human(doc: dict[str, Any]) -> str:
     skills = summary["skills"]
     mcp = summary["mcp"]
     trust = summary["trust"]
+    profile = doc.get("profile") or {}
     lines = [
         "DOTS Agent Capabilities",
+        "",
+        f"Profile      {profile.get('name') or '(unresolved)'}",
+        f"Active       {'yes' if profile.get('active') else 'no'}",
         "",
         "Skills",
         f"  desired      {skills['desired']}",
@@ -223,6 +232,13 @@ def render_human(doc: dict[str, Any]) -> str:
         label = "ready" if row["installed"] else "available"
         lines.append(f"  {row['id']:<12} {label}")
     runtime = doc["runtime"][0] if doc["runtime"] else {}
+    required_bits = []
+    for req in runtime.get("requirements") or []:
+        if req.get("constraint"):
+            required_bits.append(f"{req.get('id')} {req.get('constraint')}")
+        elif req.get("accepted_majors"):
+            majors = ",".join(str(item) for item in req.get("accepted_majors") or [])
+            required_bits.append(f"{req.get('id')} major {majors}")
     lines.extend(
         [
             "",
@@ -235,7 +251,10 @@ def render_human(doc: dict[str, Any]) -> str:
             f"  advisories   {trust['advisories']}",
             "",
             "Runtime",
-            f"  node         {runtime.get('resolved') or 'unresolved'}",
+            f"  installed    {runtime.get('installed') or 'missing'}",
+            f"  required     {', '.join(required_bits) if required_bits else 'none'}",
+            f"  resolved     {runtime.get('resolved') or 'unresolved'}",
+            f"  replacement  {'yes' if runtime.get('replacement_needed') else 'no'}",
         ]
     )
     return "\n".join(lines) + "\n"
