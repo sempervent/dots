@@ -114,7 +114,15 @@ path is resolved by `dots_component_brewfile` — see [Extending](extending.md).
 
 `./scripts/update-skills.sh` remains a compatibility wrapper. Setup does not update installed skills.
 
-Reviewed sources live in `[[skill_sources]]` with a pinned `ref`. When a ref is a commit, install clones that commit instead of a moving branch. Machine-local hashes live under `~/.config/dots/skills/`, not in the git manifest.
+Reviewed sources live in `[[skill_sources]]` with a pinned `ref`. Enabled remote
+skills must name one of those records. `magnus919/agent-skills` is pinned at
+`88e8841c278b24a3070773c76ea4d591b5e034ed` (MIT). `dkleptsov/skill-security-review`
+and `tt-a1i/archify` are pinned the same way. A reviewed ref is the desired
+revision. It is not a claim that the bytes already installed came from that
+commit. `installed_ref` stays empty unless the install recorded a ref. Drift
+is reported by `dots skills audit` and reconciled with
+`dots skills update NAME --plan`. The command does not replace installed
+skills while pinning the manifest.
 
 Profiles can add individual curated skills:
 
@@ -136,7 +144,10 @@ The skills CLI requires Node `>=22.20.0` (`configs/runtime-requirements.toml`). 
 ```
 
 `--evaluate` reviews the staged candidate and, when the review is clean,
-compares it with the installed skill. It does not replace the installed skill.
+compares it with the installed skill through the local model (`--local`, the
+default) or an explicit `--simulate` run. Simulation is labeled and is not a
+production update decision. A missing local model returns
+`EVALUATION_UNAVAILABLE`. The command does not replace the installed skill.
 `--yes` on the same command does not apply it either. Apply is a separate
 explicit update. See [Capability intelligence](../agents/capability-intelligence.md).
 

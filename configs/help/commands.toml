@@ -145,8 +145,11 @@ description = "Read-only harness diagnostics including sandbox FAIL/WARN/OK."
 command = "dots agent capabilities --json"
 description = "Versioned inventory of skills, MCP, clients, runtime, and advisory evidence."
 [[commands.examples]]
+command = "dots agent capabilities eval skill:systematic-debugging --local"
+description = "Run a sandboxed paired experiment on the configured local model."
+[[commands.examples]]
 command = "dots agent capabilities eval skill:systematic-debugging --simulate"
-description = "Record a paired capability experiment without a model call."
+description = "Developer simulation. Not eligible for a production recommendation."
 [[commands.examples]]
 command = "dots agent capabilities explain skill:systematic-debugging"
 description = "Show the policy and evidence behind one recommendation."

@@ -117,6 +117,8 @@ dots agent discard RUN_ID
 | Sandbox escape | Out of scope (OS/kernel) |
 | MCP server compromise | Trust metadata; minimal servers |
 | Unsafe extension compromise | Provenance review; TCB disclosure |
+| Capability-eval prompt or secret retention | Evidence stores metadata only; failures are classified and redacted |
+| Paid capability eval without consent | Requires `--remote`, `--model`, `--budget`, and confirmation |
 | Primary checkout corruption | Worktree isolation; explicit apply |
 | Policy self-modification | Live policy outside agent-writable paths |
 
