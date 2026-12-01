@@ -45,9 +45,10 @@ def aggregate_observations(events: list[dict[str, Any]], *, minimum: int = 5) ->
         }
     levels = {str(event.get("observation_level") or "probe") for event in clean}
     level = "tool_call" if "tool_call" in levels else ("server" if "server" in levels else "probe")
-    calls = len(clean)
-    successes = sum(1 for event in clean if event.get("status") == "success")
-    latencies = sorted(float(event["latency_ms"]) for event in clean if event.get("latency_ms") is not None)
+    counted = [event for event in clean if str(event.get("observation_level") or "probe") == level]
+    calls = len(counted)
+    successes = sum(1 for event in counted if event.get("status") == "success")
+    latencies = sorted(float(event["latency_ms"]) for event in counted if event.get("latency_ms") is not None)
     median = None
     if latencies:
         mid = len(latencies) // 2
@@ -57,8 +58,8 @@ def aggregate_observations(events: list[dict[str, Any]], *, minimum: int = 5) ->
         "status": "observed",
         "calls": calls,
         "successes": successes,
-        "timeouts": sum(1 for event in clean if event.get("failure_class") == "timeout"),
-        "protocol_errors": sum(1 for event in clean if event.get("failure_class") == "protocol"),
+        "timeouts": sum(1 for event in counted if event.get("failure_class") == "timeout"),
+        "protocol_errors": sum(1 for event in counted if event.get("failure_class") == "protocol"),
         "success_rate": (successes / calls) if calls else None,
         "median_latency_ms": median,
         "confidence": "INSUFFICIENT" if calls < minimum else "LIMITED",
@@ -66,22 +67,37 @@ def aggregate_observations(events: list[dict[str, Any]], *, minimum: int = 5) ->
     }
 
 
-def record_observation(event: dict[str, Any], *, db_path: str | None = None) -> dict[str, Any] | None:
-    """Write one metadata row when the caller names a telemetry database.
+def telemetry_db(db_path: str | None = None):
+    """Resolve the telemetry database from the telemetry config authority.
 
-    A missing path does not open the user telemetry database.
+    An explicit path is used as given. Otherwise a disabled telemetry config
+    writes nothing. An enabled config supplies its own database path.
     """
     from pathlib import Path
 
+    if db_path:
+        return Path(db_path)
+    try:
+        from dots_telemetry.config import db_path as configured_db
+        from dots_telemetry.config import telemetry_enabled
+    except ImportError:
+        return None
+    if not telemetry_enabled():
+        return None
+    return Path(configured_db())
+
+
+def record_observation(event: dict[str, Any], *, db_path: str | None = None) -> dict[str, Any] | None:
+    """Write one metadata row when telemetry is enabled or a path is explicit."""
     payload = scrub_event(event)
-    target = db_path or os.environ.get("DOTS_TELEMETRY_DB", "").strip()
-    if not target:
+    target = telemetry_db(db_path)
+    if target is None:
         return None
     try:
         from dots_telemetry.db import connect
     except ImportError:
         return None
-    con = connect(Path(target))
+    con = connect(target)
     if con is None:
         return None
     try:
@@ -114,7 +130,10 @@ def load_observations(server_id: str, *, db_path: str | None = None) -> list[dic
         from dots_telemetry.db import connect
     except ImportError:
         return None
-    con = connect(db_path) if db_path else None
+    target = telemetry_db(db_path)
+    if target is None:
+        return None
+    con = connect(target)
     if con is None:
         return None
     try:

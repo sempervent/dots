@@ -72,6 +72,11 @@ def cmd_skills(argv: list[str]) -> int:
     update.add_argument("--yes", action="store_true")
     update.add_argument("--evaluate", action="store_true")
     update.add_argument("--candidate", default="")
+    update.add_argument("--local", action="store_true")
+    update.add_argument("--simulate", action="store_true")
+    update.add_argument("--remote", action="store_true")
+    update.add_argument("--model", default="")
+    update.add_argument("--budget", type=float, default=None)
     known = sub.add_parser("known")
     known.add_argument("name")
     args = parser.parse_args(argv)
@@ -146,9 +151,24 @@ def cmd_skills(argv: list[str]) -> int:
 
             store_root = os.environ.get("DOTS_EVAL_STORE", "").strip()
             store = EvalStore(Path(store_root)) if store_root else None
-            result = evaluate_skill_update(args.name, candidate, store=store)
+            if args.simulate and args.local:
+                print("choose either --local or --simulate", file=sys.stderr)
+                return 2
+            mode = "simulate" if args.simulate else "remote" if args.remote else "local"
+            result = evaluate_skill_update(
+                args.name,
+                candidate,
+                store=store,
+                mode=mode,
+                model=args.model or None,
+                budget=args.budget,
+                approved=bool(args.yes),
+            )
             print(f"Skill: {result.get('name')}")
             print(f"Recommendation: {result.get('recommendation')}")
+            if result.get("evidence_source") == "simulation":
+                print("SIMULATION ONLY")
+                print("Not eligible for production recommendation.")
             print("Security:")
             print(f"  {result.get('security') or 'FINDINGS'}")
             print("No update was applied.")
@@ -237,11 +257,22 @@ def cmd_mcp(argv: list[str]) -> int:
                 print(f"  {name} {state}")
         return 0
     if args.action == "doctor":
+        from dots_agent.capabilities.reliability import record_observation
+
         for row in rows:
             doc = doctor_row(row)
             print(row["id"])
             for check in doc["checks"]:
                 print(f"  {check['check']}: {check['status']}")
+            record_observation(
+                {
+                    "server_id": row.get("id"),
+                    "event": "probe",
+                    "status": "success" if doc.get("healthy") else "error",
+                    "observation_level": "probe",
+                    "failure_class": None if doc.get("healthy") else "probe",
+                }
+            )
         return 0
     if args.action == "search":
         result = search_registry(args.query)
@@ -345,7 +376,7 @@ def _store_from_env():
 
 
 def cmd_intelligence(argv: list[str]) -> int:
-    from dots_agent.capabilities.evidence import evidence_is_stale, explain, recommend, summarize_records
+    from dots_agent.capabilities.evidence import evidence_is_stale, explain, recommend, select_evidence, summarize_records
     from dots_agent.capabilities.experiments import (
         experiment_path,
         file_sha256,
@@ -353,6 +384,7 @@ def cmd_intelligence(argv: list[str]) -> int:
         fingerprint_for,
         fingerprint_id,
         load_policy,
+        run_observed,
         run_simulated,
         validate_registry,
     )
@@ -373,42 +405,95 @@ def cmd_intelligence(argv: list[str]) -> int:
     ev.add_argument("--simulate", action="store_true")
     ev.add_argument("--local", action="store_true")
     ev.add_argument("--remote", action="store_true")
+    ev.add_argument("--model", default="")
+    ev.add_argument("--budget", type=float, default=None)
+    ev.add_argument("--yes", action="store_true")
     ev.add_argument("--resume", action="store_true")
     ev.add_argument("--scenario", default="")
     for name in ("results", "compare", "explain"):
         cmd = sub.add_parser(name, parents=[common])
         cmd.add_argument("capability")
         cmd.add_argument("--history", action="store_true")
+        cmd.add_argument("--source", default="observed", choices=["observed", "simulation", "synthetic", "all"])
     rec = sub.add_parser("recommend", parents=[common])
     rec.add_argument("--history", action="store_true")
+    rec.add_argument("--source", default="observed", choices=["observed", "simulation", "synthetic", "all"])
     args = parser.parse_args(argv)
     if args.action == "eval":
-        if args.remote:
-            print("Refusing remote capability evaluation. No paid call was made.", file=sys.stderr)
+        if args.simulate and (args.local or args.remote):
+            print("choose one of --simulate, --local, or --remote", file=sys.stderr)
             return 2
-        if not args.simulate:
-            print(
-                "Local model capability evaluation is unavailable. Re-run with --simulate. No remote call was made.",
-                file=sys.stderr,
-            )
+        if args.remote and args.local:
+            print("choose either --local or --remote", file=sys.stderr)
             return 2
         try:
-            result = run_simulated(
-                args.capability,
-                task_class=args.task_class or None,
-                runs=args.runs,
-                scenario=args.scenario or None,
-                store=_store_from_env(),
-                resume=args.resume,
-            )
+            if args.simulate:
+                result = run_simulated(
+                    args.capability,
+                    task_class=args.task_class or None,
+                    runs=args.runs,
+                    scenario=args.scenario or None,
+                    store=_store_from_env(),
+                    resume=args.resume,
+                )
+            else:
+                approved = bool(args.yes)
+                if args.remote and not approved:
+                    if sys.stdin.isatty():
+                        print(
+                            "\n".join(
+                                [
+                                    f"model {args.model}",
+                                    f"pairs {args.runs or 'experiment default'}",
+                                    f"attempts {(args.runs or 0) * 2}",
+                                    f"budget {args.budget}",
+                                    f"capability {args.capability}",
+                                    f"task class {args.task_class or 'experiment default'}",
+                                ]
+                            )
+                        )
+                        answer = input("Proceed with paid evaluation? [y/N] ").strip().lower()
+                        approved = answer in {"y", "yes"}
+                    if not approved:
+                        print("Refusing remote capability evaluation without confirmation. No paid call was made.", file=sys.stderr)
+                        return 2
+                result = run_observed(
+                    args.capability,
+                    mode="remote" if args.remote else "local",
+                    runs=args.runs,
+                    store=_store_from_env(),
+                    model=args.model or None,
+                    budget=args.budget,
+                    approved=approved,
+                    task_class=args.task_class or None,
+                )
         except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
+        if result.get("status") == "LOCAL_EVALUATION_UNAVAILABLE":
+            print("Local capability evaluation unavailable.", file=sys.stderr)
+            print(file=sys.stderr)
+            print("Configured:", file=sys.stderr)
+            print(f"  provider: {result.get('provider')}", file=sys.stderr)
+            print(f"  endpoint: {result.get('endpoint')}", file=sys.stderr)
+            print(file=sys.stderr)
+            print("Reason:", file=sys.stderr)
+            print(f"  {result.get('reason')}", file=sys.stderr)
+            print(file=sys.stderr)
+            print("No remote call was attempted.", file=sys.stderr)
+            return 2
+        if result.get("status") == "REFUSED":
+            print(f"REFUSED: {result.get('reason')}", file=sys.stderr)
+            print("No paid call was made.", file=sys.stderr)
+            return 2
         if args.json:
             print(json.dumps(result, indent=2, default=str))
         else:
             print(result.get("status") or result.get("recommendation"))
             print(f"capability {result.get('capability')}")
+            if args.simulate:
+                print("SIMULATION ONLY")
+                print("Not eligible for production recommendation.")
             print("No profile was changed.")
         return 0 if result.get("ok", True) else 1
     policy = load_policy()
@@ -455,6 +540,7 @@ def cmd_intelligence(argv: list[str]) -> int:
             stored = [item for item in stored if item.get("comparison") != "update"]
             current, historical = _current(capability, stored)
             chosen = stored if args.history else current
+            chosen = select_evidence(chosen, getattr(args, "source", "observed"))
             if not _eligible(capability):
                 state = "INELIGIBLE"
             else:
@@ -472,6 +558,7 @@ def cmd_intelligence(argv: list[str]) -> int:
         rows = [row for row in rows if row.get("task_class") == args.task_class]
     current_rows, historical_rows = _current(args.capability, rows)
     chosen = rows if args.history else current_rows
+    chosen = select_evidence(chosen, getattr(args, "source", "observed"))
     stats = summarize_records(chosen, policy=policy)
     try:
         experiment = find_experiment(args.capability, task_class=args.task_class or None)

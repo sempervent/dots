@@ -78,6 +78,22 @@ def _metric(row: dict[str, Any], key: str) -> float | None:
     return float(value)
 
 
+def evidence_source_of(row: dict[str, Any]) -> str:
+    declared = str(row.get("evidence_source") or "")
+    if declared in {"observed", "simulation", "synthetic"}:
+        return declared
+    if row.get("execution_mode") == "simulate" or row.get("executor") == "simulate":
+        return "simulation"
+    return "unknown"
+
+
+def select_evidence(records: list[dict[str, Any]], source: str = "observed") -> list[dict[str, Any]]:
+    """Production recommendations read observed evidence unless a source is named."""
+    if source == "all":
+        return list(records)
+    return [row for row in records if evidence_source_of(row) == source]
+
+
 def summarize_records(records: list[dict[str, Any]], *, policy: dict[str, Any]) -> dict[str, Any]:
     pairs = _pair_records(records)
     valid = [pair for pair in pairs if pair["valid"]]

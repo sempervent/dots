@@ -192,14 +192,69 @@ def _skill_footprint(name: str, home: Path) -> dict[str, Any]:
             "estimate_method": None,
             "observed_reference_tokens": None,
             "observed": "unavailable",
+            "static": None,
+            "measured": None,
         }
     nbytes = skill_md.stat().st_size
+    static_tokens = max(1, nbytes // 4)
     return {
         "static_bytes": nbytes,
-        "static_tokens_estimate": max(1, nbytes // 4),
-        "estimate_method": "bytes/4",
+        "static_tokens_estimate": static_tokens,
+        "estimate_method": "bytes_div_4_estimate",
         "observed_reference_tokens": None,
         "observed": "unavailable",
+        "static": {"tokens": static_tokens, "method": "bytes_div_4_estimate"},
+        "measured": None,
+    }
+
+
+def _usage_observation(name: str, records: list[dict[str, Any]]) -> dict[str, str]:
+    from dots_agent.capabilities.evidence import select_evidence
+
+    observed = [
+        row
+        for row in select_evidence(records, "observed")
+        if row.get("capability_id") == f"skill:{name}" and isinstance(row.get("skill_observation"), dict)
+    ]
+    if not observed:
+        return {
+            "availability": "unavailable",
+            "presentation": "unknown",
+            "load": "unknown",
+            "invocation": "unknown",
+        }
+    latest = max(observed, key=lambda row: float(row.get("started_at") or 0))
+    observation = latest["skill_observation"]
+    return {
+        "availability": str(observation.get("availability") or "unknown"),
+        "presentation": str(observation.get("presentation") or "unknown"),
+        "load": str(observation.get("load") or "unknown"),
+        "invocation": str(observation.get("invocation") or "unknown"),
+    }
+
+
+def measured_token_delta(records: list[dict[str, Any]], capability: str, *, root: Path | None = None) -> dict[str, Any] | None:
+    """Median treatment-minus-baseline input tokens from observed pairs only."""
+    from dots_agent.capabilities.evidence import select_evidence, summarize_records
+    from dots_agent.capabilities.experiments import load_policy
+
+    chosen = [
+        row
+        for row in select_evidence(records, "observed")
+        if row.get("capability_id") == capability and row.get("comparison") != "update"
+    ]
+    if not chosen:
+        return None
+    stats = summarize_records(chosen, policy=load_policy(root))
+    delta = stats.get("median_input_token_delta")
+    if delta is None:
+        return None
+    model = next((row.get("model") for row in chosen if row.get("model")), None)
+    return {
+        "median_input_token_delta": delta,
+        "model": model,
+        "pairs": stats.get("valid_pairs"),
+        "method": "paired_model_usage",
     }
 
 
@@ -211,7 +266,7 @@ def _decorate_inventory(
     evidence_root: Path | None,
 ) -> dict[str, Any]:
     from dots_agent.capabilities.bundles import audit_bundles, load_bundles, permission_union
-    from dots_agent.capabilities.evidence import evidence_is_stale, recommend, summarize_records
+    from dots_agent.capabilities.evidence import evidence_is_stale, evidence_source_of, recommend, select_evidence, summarize_records
     from dots_agent.capabilities.experiments import (
         directory_hash,
         experiment_path,
@@ -248,11 +303,13 @@ def _decorate_inventory(
             current = fingerprint_id(fingerprint_for(capability, root=root))
         except ValueError:
             current = ""
-        matched = [
+        matched_all = [
             row
             for row in records
             if row.get("capability_id") == capability and row.get("comparison") != "update"
         ]
+        matched = select_evidence(matched_all, "observed")
+        simulation_present = any(evidence_source_of(row) == "simulation" for row in matched_all)
         current_rows = []
         historical = []
         for row in matched:
@@ -269,8 +326,16 @@ def _decorate_inventory(
         by_class: dict[str, Any] = {}
         classes = task_classes or sorted({str(row.get("task_class") or "") for row in current_rows if row.get("task_class")})
         if not classes:
+            from dots_agent.capabilities.experiments import load_experiments
+
+            classes = [
+                str(row.get("task_class"))
+                for row in load_experiments(root)
+                if row.get("capability") == capability and row.get("task_class")
+            ]
+        if not classes:
             insufficient += 1
-            return {"by_class": {}, "historical_count": len(historical)}
+            return {"by_class": {}, "historical_count": len(historical), "simulation": "available" if simulation_present else "not considered"}
         for task_class in classes:
             subset = [row for row in current_rows if row.get("task_class") == task_class] or current_rows
             if not subset and not historical:
@@ -290,7 +355,11 @@ def _decorate_inventory(
                 regressions += 1
             elif state == "INSUFFICIENT_EVIDENCE":
                 insufficient += 1
-        return {"by_class": by_class, "historical_count": len(historical)}
+        return {
+            "by_class": by_class,
+            "historical_count": len(historical),
+            "simulation": "available" if simulation_present else "not considered",
+        }
 
     for row in doc["skills"]:
         name = str(row.get("name") or "")
@@ -301,7 +370,12 @@ def _decorate_inventory(
             "current" if view["by_class"] else "none"
         )
         row["footprint"] = _skill_footprint(name, home)
-        row["usage_observation"] = "unavailable"
+        measured = measured_token_delta(records, f"skill:{name}", root=root)
+        if measured is not None:
+            row["footprint"]["measured"] = measured
+            row["footprint"]["observed"] = "paired_model_usage"
+        row["simulation"] = view.get("simulation") or "not considered"
+        row["usage_observation"] = _usage_observation(name, records)
     for row in doc["mcp"]:
         ident = str(row.get("id") or "")
         view = _view(f"mcp:{ident}", [])
@@ -311,11 +385,18 @@ def _decorate_inventory(
             "current" if view["by_class"] else "none"
         )
         observations = load_observations(ident)
-        row["reliability"] = aggregate_observations(observations or []) if observations else {
-            "observation_level": None,
-            "status": "unavailable",
-            "tool_call_reliability": "unavailable",
-        }
+        if observations is None:
+            row["reliability"] = {
+                "observation_level": None,
+                "status": "unavailable",
+                "reason": "telemetry_disabled",
+                "tool_call_reliability": "unavailable",
+            }
+        else:
+            row["reliability"] = aggregate_observations(observations)
+            if not observations:
+                row["reliability"]["reason"] = "no_observations"
+                row["reliability"]["status"] = "unavailable"
     doc["bundles"] = [
         {
             "id": item.get("id"),
