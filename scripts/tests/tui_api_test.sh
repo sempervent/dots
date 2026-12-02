@@ -57,9 +57,9 @@ done
 
 echo "=== 2. Plain human output preserved ==="
 plain_show="$("${ROOT}/dots" profile show home 2>&1)"
-echo "${plain_show}" | grep -q 'package groups:' && ok "plain profile show preserved" || bad "plain profile show broken"
+grep -q 'package groups:' <<<"${plain_show}" && ok "plain profile show preserved" || bad "plain profile show broken"
 plain_groups="$("${ROOT}/dots" packages groups 2>&1)"
-echo "${plain_groups}" | grep -q 'PACKAGE GROUPS' && ok "plain packages groups preserved" || bad "plain packages groups broken"
+grep -q 'PACKAGE GROUPS' <<<"${plain_groups}" && ok "plain packages groups preserved" || bad "plain packages groups broken"
 
 echo "=== 3. JSON schema & synthetic registry support ==="
 syn_g="${TMP}/groups.toml"
@@ -87,7 +87,7 @@ assert "quantum-cabbage" in names, names
 echo "=== 4. Batch profile mutate (atomic single overlay write, builtin immutable) ==="
 home_before="$(cksum <"${ROOT}/configs/bootstrap/profiles/home.toml")"
 DRY_RUN_OUT="$(DOTS_FORCE_OS=darwin DOTS_FORCE_DARWIN_MAJOR=15 "${ROOT}/dots" profile mutate --profile home --add group:dev --add component:karabiner-elements --remove group:network --dry-run --yes 2>&1)"
-echo "${DRY_RUN_OUT}" | grep -q '\[dry-run\] No files modified' && ok "mutate dry-run" || bad "mutate dry-run: ${DRY_RUN_OUT}"
+grep -q '\[dry-run\] No files modified' <<<"${DRY_RUN_OUT}" && ok "mutate dry-run" || bad "mutate dry-run: ${DRY_RUN_OUT}"
 [[ ! -f ${HOME}/.config/dots/profiles/home-local.toml ]] && ok "mutate dry-run wrote zero files" || bad "mutate dry-run created file"
 
 DOTS_FORCE_OS=darwin DOTS_FORCE_DARWIN_MAJOR=15 \
@@ -136,28 +136,31 @@ ok "explicit profile active flag matches the machine pointer"
 
 echo "=== 6c. preserve-active writes target without switching the pointer ==="
 marker_before="$(cat "${HOME}/.config/dots/active-profile")"
-printf '%s\n' "${marker_before}" | grep -q 'home-local' && ok "precondition active is home-local" || bad "expected home-local active"
+grep -q 'home-local' <<<"${marker_before}" && ok "precondition active is home-local" || bad "expected home-local active"
 DOTS_FORCE_OS=darwin DOTS_FORCE_DARWIN_MAJOR=15 \
 	"${ROOT}/dots" profile mutate --profile work --add-package raycast --preserve-active --yes >/dev/null
 work_ov="${HOME}/.config/dots/profiles/work-local.toml"
 [[ -f ${work_ov} ]] && grep -q 'raycast' "${work_ov}" && ok "preserve-active wrote work-local" || bad "work-local missing raycast"
 marker_after="$(cat "${HOME}/.config/dots/active-profile")"
-printf '%s\n' "${marker_after}" | grep -q 'home-local' && ! printf '%s\n' "${marker_after}" | grep -q 'work-local' \
+grep -q 'home-local' <<<"${marker_after}" && ! grep -q 'work-local' <<<"${marker_after}" \
 	&& ok "preserve-active left active marker" || bad "active marker changed: ${marker_after}"
 work_cksum="$(cksum <"${work_ov}")"
 set +e
 combo="$("${ROOT}/dots" profile mutate --profile work --add group:geo --preserve-active --apply --yes 2>&1)"
 combo_rc=$?
 set -e
-[[ ${combo_rc} -ne 0 ]] && printf '%s\n' "${combo}" | grep -q 'preserve-active' && ok "preserve-active --apply refused" || bad "combo: ${combo}"
+[[ ${combo_rc} -ne 0 ]] && grep -q 'preserve-active' <<<"${combo}" && ok "preserve-active --apply refused" || bad "combo: ${combo}"
 marker_combo="$(cat "${HOME}/.config/dots/active-profile")"
 [[ ${marker_combo} == "${marker_after}" ]] && ok "refused combo wrote nothing to marker" || bad "marker changed after refused combo"
 [[ "$(cksum <"${work_ov}")" == "${work_cksum}" ]] && ok "refused combo left work overlay unchanged" || bad "work overlay changed"
 # Legacy activation still moves the pointer
 DOTS_FORCE_OS=darwin DOTS_FORCE_DARWIN_MAJOR=15 \
 	"${ROOT}/dots" profile mutate --profile base --add group:geo --yes >/dev/null
-printf '%s\n' "$(cat "${HOME}/.config/dots/active-profile")" | grep -q 'base-local' \
-	&& ok "legacy mutate still activates" || bad "legacy mutate did not activate"
+if grep -q 'base-local' "${HOME}/.config/dots/active-profile"; then
+	ok "legacy mutate still activates"
+else
+	bad "legacy mutate did not activate"
+fi
 
 echo "=== 6d. skill and mcp tables pass profile validation and write once ==="
 home_ov="${HOME}/.config/dots/profiles/home-local.toml"
@@ -167,7 +170,7 @@ set +e
 unknown_skill="$("${ROOT}/dots" profile mutate --profile home --add-skill not-a-skill --add-mcp dots-model-scout --preserve-active --yes 2>&1)"
 unknown_rc=$?
 set -e
-[[ ${unknown_rc} -ne 0 ]] && printf '%s\n' "${unknown_skill}" | grep -q "unknown skill" \
+[[ ${unknown_rc} -ne 0 ]] && grep -q "unknown skill" <<<"${unknown_skill}" \
 	&& ok "unknown skill rejected" || bad "unknown skill: ${unknown_skill}"
 [[ "$(cksum <"${home_ov}")" == "${ov_before_cap}" ]] && ok "unknown skill wrote nothing" || bad "unknown skill mutated overlay"
 DOTS_FORCE_OS=darwin DOTS_FORCE_DARWIN_MAJOR=15 \
@@ -190,12 +193,12 @@ assert d["explicit_packages"]["raycast"]["state"] == "local", d["explicit_packag
 
 echo "=== 6. dots tui --help and non-TTY safety ==="
 tui_help="$("${ROOT}/dots" tui --help 2>&1)"
-echo "${tui_help}" | grep -q 'dots tui' && ok "dots tui --help" || bad "dots tui --help"
+grep -q 'dots tui' <<<"${tui_help}" && ok "dots tui --help" || bad "dots tui --help"
 set +e
 tui_nontty="$("${ROOT}/dots" tui </dev/null 2>&1)"
 tui_rc=$?
 set -e
-[[ ${tui_rc} -ne 0 ]] && echo "${tui_nontty}" | grep -qi 'TTY' && ok "dots tui refuses non-TTY safely" || bad "dots tui non-TTY: ${tui_nontty}"
+[[ ${tui_rc} -ne 0 ]] && grep -qi 'TTY' <<<"${tui_nontty}" && ok "dots tui refuses non-TTY safely" || bad "dots tui non-TTY: ${tui_nontty}"
 
 echo ""
 echo "Passed: ${pass}  Failed: ${fail}"
