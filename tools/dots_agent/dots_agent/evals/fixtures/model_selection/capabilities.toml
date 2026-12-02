@@ -1,0 +1,22 @@
+[tiers]
+order = ["unrated", "basic", "capable", "strong", "frontier"]
+
+[[families]]
+id_pattern = "^fixture/basic"
+quality = "basic"
+task_classes = ["general", "model_selection"]
+
+[[families]]
+id_pattern = "^fixture/tool"
+quality = "capable"
+task_classes = ["general", "model_selection"]
+
+[[families]]
+id_pattern = "^fixture/structured"
+quality = "capable"
+task_classes = ["general", "model_selection"]
+
+[[families]]
+id_pattern = "^fixture/frontier"
+quality = "frontier"
+task_classes = ["general", "model_selection"]

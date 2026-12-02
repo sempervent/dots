@@ -65,8 +65,22 @@ _REGRESSION = (
     (True, False, 1000, 1000, 1000, 1000, 0.01, 0.01, 1, 1),
     (True, True, 1000, 1000, 1000, 1000, 0.01, 0.01, 1, 1),
 )
-_EFFICIENCY = tuple((True, True, 1000, 1800, 1000, 1600, 0.01, 0.018, 1, 1) for _ in range(5))
-_NEUTRAL = tuple((True, True, 1000, 1010, 1000, 1010, 0.01, 0.01, 1, 1) for _ in range(5))
+# Mixed success so the comparison is informative, with a token jump past policy.
+_EFFICIENCY = (
+    (True, True, 1000, 1800, 1000, 1600, 0.01, 0.018, 1, 1),
+    (False, False, 1000, 1800, 1000, 1600, 0.01, 0.018, 1, 1),
+    (True, False, 1000, 1800, 1000, 1600, 0.01, 0.018, 1, 1),
+    (False, True, 1000, 1800, 1000, 1600, 0.01, 0.018, 1, 1),
+    (True, True, 1000, 1800, 1000, 1600, 0.01, 0.018, 1, 1),
+)
+# Success delta stays inside the neutral band and at least two pairs disagree.
+_NEUTRAL = (
+    (True, True, 1000, 1010, 1000, 1010, 0.01, 0.01, 1, 1),
+    (False, False, 1000, 1010, 1000, 1010, 0.01, 0.01, 1, 1),
+    (True, False, 1000, 1010, 1000, 1010, 0.01, 0.01, 1, 1),
+    (False, True, 1000, 1010, 1000, 1010, 0.01, 0.01, 1, 1),
+    (True, True, 1000, 1010, 1000, 1010, 0.01, 0.01, 1, 1),
+)
 SCENARIOS = {
     "positive": _POSITIVE,
     "regression": _REGRESSION,
@@ -110,6 +124,9 @@ def load_policy(root: Path | None = None) -> dict[str, Any]:
         "max_latency_regression_percent": float(recommendation.get("max_latency_regression_percent") or 50),
         "allow_success_regression": bool(recommendation.get("allow_success_regression") or False),
         "max_age_days": int(max_age.get("days") or 90),
+        "floor_success_max": float((data.get("sensitivity") or {}).get("floor_success_max", 0.10)),
+        "ceiling_success_min": float((data.get("sensitivity") or {}).get("ceiling_success_min", 0.90)),
+        "minimum_discordant_pairs": int((data.get("sensitivity") or {}).get("minimum_discordant_pairs", 2)),
     }
 
 
@@ -205,6 +222,18 @@ def validate_experiment(row: dict[str, Any], *, root: Path | None = None) -> lis
         row_match = next((item for item in skill_rows(root) if item.get("name") == name), None)
         if row_match is not None and not source_for(row_match, root).get("repo"):
             errors.append(f"skill source is not identifiable: {name}")
+    if row.get("observed") is not False:
+        scorer_types = {
+            str((known[task_id].scorer or {}).get("type") or "")
+            for task_id in declared
+            if task_id in known
+        }
+        if name == "security-audit" and scorer_types != {"security_findings"}:
+            errors.append(f"{ident}: observed security-audit requires a security_findings scorer")
+        if name == "code-simplifier" and scorer_types != {"structural_complexity"}:
+            errors.append(f"{ident}: observed code-simplifier requires a structural_complexity scorer")
+        if kind == "mcp" and str(row.get("exercise") or "") != "mcp_tool":
+            errors.append(f"{ident}: observed MCP experiment requires exercise = mcp_tool")
     return errors
 
 
@@ -335,7 +364,14 @@ def discover_skills(home: Path) -> set[str]:
     return found
 
 
-def write_experiment_mcp(dest: Path, server_ids: list[str], *, mode: str = "safe", root: Path | None = None) -> dict[str, Any]:
+def write_experiment_mcp(
+    dest: Path,
+    server_ids: list[str],
+    *,
+    mode: str = "safe",
+    root: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Run-local MCP config. Ineligible servers are omitted and reported."""
     root = root or dots_root()
     included: list[str] = []
@@ -358,7 +394,7 @@ def write_experiment_mcp(dest: Path, server_ids: list[str], *, mode: str = "safe
         servers[ident] = {
             "command": row.get("command") or "",
             "args": list(row.get("args") or []),
-            "env": {},
+            "env": dict(extra_env or {}),
         }
         included.append(ident)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -599,13 +635,18 @@ def _arm_skills(
     return {name: installed}
 
 
-def _write_arm_models(home: Path, *, mode: str, local: Any | None, remote_model: str | None) -> None:
+def _write_arm_models(
+    home: Path,
+    *,
+    mode: str,
+    local: Any | None,
+    remote_model: str | None,
+    api_key: str | None = None,
+) -> None:
     path = home / ".pi" / "agent" / "models.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     if mode == "remote":
-        from dots_agent.secrets import load_litellm_master_key
-
-        key = load_litellm_master_key() or ""
+        key = api_key or ""
         document = {
             "providers": {
                 "litellm": {
@@ -635,6 +676,45 @@ def _write_arm_models(home: Path, *, mode: str, local: Any | None, remote_model:
         merge_local_provider(local, path=path)
 
 
+def plan_remote_evaluation(
+    capability: str,
+    *,
+    model: str | None,
+    runs: int | None,
+    budget: float | None,
+    per_attempt_estimate: float = 0.02,
+    task_class: str | None = None,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    """Budget plan shared by the CLI and the TUI. It does not start a paid run."""
+    experiment = find_experiment(capability, task_class=task_class, root=root)
+    target = runs if runs is not None else int(experiment.get("minimum_pairs") or 5)
+    upper = target * 2 * per_attempt_estimate
+    reason = ""
+    if not model:
+        reason = "remote evaluation requires --model"
+    elif budget is None:
+        reason = "remote evaluation requires --budget"
+    elif upper > float(budget):
+        reason = "estimated maximum spend exceeds budget"
+    return {
+        "ok": not reason,
+        "status": "READY" if not reason else "REFUSED",
+        "reason": reason,
+        "capability": capability,
+        "task_class": experiment.get("task_class"),
+        "model": model or "",
+        "pairs": target,
+        "attempts": target * 2,
+        "maximum_attempts": target * 2,
+        "budget": budget,
+        "maximum_budget": budget,
+        "upper_bound_usd": upper,
+        "gateway": "http://127.0.0.1:4000",
+        "provider": "litellm",
+    }
+
+
 def run_observed(
     capability: str,
     *,
@@ -655,9 +735,6 @@ def run_observed(
     """Execute paired arms with a real solver. Simulation is not a fallback."""
     from dots_agent.budget import Budget
     from dots_agent.config import load_config
-    from dots_agent.evals.pi_solver import PiEvalSolver, classify_failure
-    from dots_agent.evals.runner import prepare_workdir
-    from dots_agent.evals.scorers import score_task
     from dots_agent.pi_models import resolve_pi_selection
     from dots_agent.providers import detect_local
 
@@ -676,8 +753,8 @@ def run_observed(
     if comparison != "update" and experiment.get("observed") is False:
         return {
             "ok": False,
-            "status": "EXPERIMENT_UNFIT",
-            "reason": "this experiment cannot exercise the capability",
+            "status": str(experiment.get("block_status") or "EXPERIMENT_UNFIT"),
+            "reason": str(experiment.get("block_reason") or "this experiment cannot exercise the capability"),
             "capability": capability,
             "applied": False,
             "remote": mode == "remote",
@@ -696,34 +773,36 @@ def run_observed(
                 "applied": False,
             }
     if mode == "remote":
-        if not model:
-            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires --model", "applied": False, "remote": True}
-        if budget is None:
-            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires --budget", "applied": False, "remote": True}
-        if not approved:
-            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires confirmation", "applied": False, "remote": True}
-        target_runs = runs if runs is not None else int(experiment.get("minimum_pairs") or 5)
-        upper = target_runs * 2 * per_attempt_estimate
-        if upper > float(budget):
+        plan = plan_remote_evaluation(
+            capability,
+            model=model,
+            runs=runs,
+            budget=budget,
+            per_attempt_estimate=per_attempt_estimate,
+            task_class=task_class,
+            root=root,
+        )
+        if not plan["ok"]:
             return {
                 "ok": False,
                 "status": "REFUSED",
-                "reason": "estimated maximum spend exceeds budget",
-                "upper_bound_usd": upper,
+                "reason": plan["reason"],
+                "upper_bound_usd": plan["upper_bound_usd"],
                 "budget": budget,
                 "applied": False,
                 "remote": True,
             }
-        from dots_agent.secrets import load_litellm_master_key
-
-        if solver_factory is None and not load_litellm_master_key():
+        if not approved:
             return {
                 "ok": False,
                 "status": "REFUSED",
-                "reason": "LiteLLM gateway credential is unset. OpenRouter was not contacted.",
+                "reason": "remote evaluation requires confirmation",
                 "applied": False,
                 "remote": True,
+                "plan": plan,
             }
+        target_runs = int(plan["pairs"])
+        upper = float(plan["upper_bound_usd"])
         local = None
         provider = "litellm"
         model_id = model
@@ -732,13 +811,37 @@ def run_observed(
         local = None if solver_factory is not None else detect_local(load_config())
         if solver_factory is None and (local is None or not local.healthy):
             return _local_unavailable(local)
+        if solver_factory is None and model:
+            from dots_agent.providers import bind_local_model
+
+            preview = {task.id: task for task in load_registry(registry_path(root))}
+            chosen = [preview[item] for item in (experiment.get("tasks") or []) if item in preview]
+            bound = bind_local_model(
+                local,
+                model,
+                require_tools=any(task.requires_tools for task in chosen),
+                require_structured=any(task.requires_structured_output for task in chosen),
+                min_context=max((task.context_tokens for task in chosen), default=0),
+            )
+            if not bound.get("ok"):
+                return {
+                    "ok": False,
+                    "status": "MODEL_INELIGIBLE",
+                    "reason": bound.get("reason"),
+                    "model": model,
+                    "provider": getattr(local, "name", None),
+                    "endpoint": getattr(local, "base_url", None),
+                    "applied": False,
+                    "remote": False,
+                }
+            local = bound["provider"]
         if solver_factory is None:
             selection = resolve_pi_selection(local)
             provider = str(selection.get("provider") or "")
             model_id = str(selection.get("model") or "")
             endpoint = str(selection.get("endpoint") or "")
         else:
-            provider, model_id, endpoint = "test", "fake-local", "http://127.0.0.1"
+            provider, model_id, endpoint = "test", model or "fake-local", "http://127.0.0.1"
         target_runs = runs if runs is not None else int(experiment.get("minimum_pairs") or 5)
         upper = 0.0
     if kind == "skill" and skill_dirs is None:
@@ -776,6 +879,138 @@ def run_observed(
     completed_pairs = 0
     stopped = None
     live_root = store.root / "capability" / "live" / str(experiment.get("id"))
+    scoped = None
+    master_key = ""
+    if mode == "remote" and solver_factory is None:
+        from dots_agent.litellm_keys import CredentialUnavailable, create_virtual_key
+        from dots_agent.secrets import load_litellm_master_key
+
+        master_key = load_litellm_master_key() or ""
+        try:
+            scoped = create_virtual_key(
+                master_key=master_key,
+                model=model_id,
+                budget_usd=float(budget or 0),
+                duration="30m",
+                metadata={
+                    "purpose": "dots-capability-eval",
+                    "experiment_id": str(experiment.get("id") or ""),
+                    "dots_version": (root / "VERSION").read_text(encoding="utf-8").strip() if (root / "VERSION").is_file() else "",
+                },
+            )
+        except CredentialUnavailable as exc:
+            return {
+                "ok": False,
+                "status": "REMOTE_CREDENTIAL_UNAVAILABLE",
+                "reason": str(exc),
+                "applied": False,
+                "remote": True,
+            }
+        if master_key and scoped.key == master_key:
+            return {
+                "ok": False,
+                "status": "REMOTE_CREDENTIAL_UNAVAILABLE",
+                "reason": "refusing to place the LiteLLM master key in the experiment",
+                "applied": False,
+                "remote": True,
+            }
+    catalog_env: dict[str, str] = {}
+    catalog_rel = str(experiment.get("catalog_fixture") or "")
+    if catalog_rel:
+        catalog_env["DOTS_MODEL_SCOUT_CATALOG_FIXTURE"] = str(fixtures_root(root) / catalog_rel)
+        caps = fixtures_root(root) / "model_selection" / "capabilities.toml"
+        if caps.is_file():
+            catalog_env["DOTS_MODEL_SCOUT_CAPABILITIES_FIXTURE"] = str(caps)
+    try:
+        return _run_observed_pairs(
+            experiment=experiment,
+            capability=capability,
+            mode=mode,
+            target_runs=target_runs,
+            store=store,
+            root=root,
+            provider=provider,
+            model_id=model_id,
+            endpoint=endpoint,
+            local=local,
+            solver_factory=solver_factory,
+            skill_dirs=skill_dirs,
+            comparison=comparison,
+            per_attempt_estimate=per_attempt_estimate,
+            kind=kind,
+            name=name,
+            left_arm=left_arm,
+            right_arm=right_arm,
+            fingerprint=fingerprint,
+            registry_hash=registry_hash,
+            experiment_hash=experiment_hash,
+            policy=policy,
+            commit=commit,
+            known=known,
+            tasks=tasks,
+            conditions=conditions,
+            budget_box=budget_box,
+            records=records,
+            completed_pairs=completed_pairs,
+            stopped=stopped,
+            live_root=live_root,
+            upper=upper,
+            budget=budget,
+            api_key=None if scoped is None else scoped.key,
+            catalog_env=catalog_env,
+        )
+    finally:
+        if scoped is not None:
+            from dots_agent.litellm_keys import CredentialUnavailable, revoke_virtual_key
+
+            try:
+                revoke_virtual_key(master_key=master_key, key=scoped.key)
+            except CredentialUnavailable:
+                pass
+            for path in live_root.rglob("models.json"):
+                path.unlink(missing_ok=True)
+
+
+def _run_observed_pairs(**kwargs: Any) -> dict[str, Any]:
+    from dots_agent.evals.pi_solver import PiEvalSolver, classify_failure
+    from dots_agent.evals.runner import prepare_workdir
+    from dots_agent.evals.scorers import score_task
+
+    experiment = kwargs["experiment"]
+    capability = kwargs["capability"]
+    mode = kwargs["mode"]
+    target_runs = kwargs["target_runs"]
+    store = kwargs["store"]
+    root = kwargs["root"]
+    provider = kwargs["provider"]
+    model_id = kwargs["model_id"]
+    endpoint = kwargs["endpoint"]
+    local = kwargs["local"]
+    solver_factory = kwargs["solver_factory"]
+    skill_dirs = kwargs["skill_dirs"]
+    comparison = kwargs["comparison"]
+    per_attempt_estimate = kwargs["per_attempt_estimate"]
+    kind = kwargs["kind"]
+    name = kwargs["name"]
+    left_arm = kwargs["left_arm"]
+    right_arm = kwargs["right_arm"]
+    fingerprint = kwargs["fingerprint"]
+    registry_hash = kwargs["registry_hash"]
+    experiment_hash = kwargs["experiment_hash"]
+    policy = kwargs["policy"]
+    commit = kwargs["commit"]
+    known = kwargs["known"]
+    tasks = kwargs["tasks"]
+    conditions = kwargs["conditions"]
+    budget_box = kwargs["budget_box"]
+    records = kwargs["records"]
+    completed_pairs = kwargs["completed_pairs"]
+    stopped = kwargs["stopped"]
+    live_root = kwargs["live_root"]
+    upper = kwargs["upper"]
+    budget = kwargs["budget"]
+    api_key = kwargs["api_key"]
+    catalog_env = kwargs["catalog_env"]
     for index in range(target_runs):
         if budget_box is not None and not budget_box.can_afford(per_attempt_estimate * 2):
             stopped = "INCOMPLETE_BUDGET"
@@ -803,9 +1038,15 @@ def run_observed(
             skills = _arm_skills(kind, name, arm, treatment_arm=right_arm, skill_dirs=skill_dirs)
             project_skills(home, skills)
             servers = [name] if kind == "mcp" and arm == right_arm else []
-            write_experiment_mcp(home / ".pi" / "agent" / "mcp.json", servers, mode="safe", root=root)
+            write_experiment_mcp(
+                home / ".pi" / "agent" / "mcp.json",
+                servers,
+                mode="safe",
+                root=root,
+                extra_env=catalog_env if arm == right_arm else None,
+            )
             if solver_factory is None:
-                _write_arm_models(home, mode=mode, local=local, remote_model=model_id)
+                _write_arm_models(home, mode=mode, local=local, remote_model=model_id, api_key=api_key)
             skill_args: list[str] = ["--no-context-files"]
             for skill_name in skills:
                 skill_args.extend(["--skill", str(home / ".agents" / "skills" / skill_name)])
@@ -848,12 +1089,24 @@ def run_observed(
             loaded = meta.get("skills_loaded")
             invoked = meta.get("skills_invoked")
             projected = set(skills)
+            read_names = meta.get("instructions_read")
             observation = {
                 "availability": "available" if projected else "unavailable",
                 "presentation": "provided" if projected else "not_provided",
                 "load": "unknown" if loaded is None else ("loaded" if projected.intersection(loaded) else "not_loaded"),
                 "invocation": "unknown" if invoked is None else ("invoked" if projected.intersection(invoked) else "not_invoked"),
+                "advertised": "unknown" if meta.get("advertised_skill_count") is None else "provided",
+                "instructions_read": "unknown" if read_names is None else ("read" if projected.intersection(set(read_names)) else "not_read"),
+                "references_read_count": meta.get("references_read_count"),
+                "explicit_skill_command": meta.get("explicit_skill_command"),
             }
+            if kind == "skill" and arm == right_arm:
+                exercised = None if read_names is None else bool(projected.intersection(set(read_names)))
+            elif kind == "mcp" and arm == right_arm:
+                calls = meta.get("mcp_tool_calls")
+                exercised = None if calls is None else any(item.get("server_id") == name for item in calls)
+            else:
+                exercised = None
             arm_rows[arm] = {
                 "schema_version": 1,
                 "record_type": "capability_attempt",
@@ -892,6 +1145,9 @@ def run_observed(
                 "conditions": dict(conditions),
                 "valid": not invalid and failure not in {"sandbox_failure", "scorer_failure"},
                 "skill_observation": observation,
+                "capability_exercised": exercised,
+                "system_prompt_chars": meta.get("system_prompt_chars"),
+                "advertised_skill_count": meta.get("advertised_skill_count"),
                 "comparison": comparison,
             }
         left = arm_rows[left_arm]["conditions"]
@@ -933,6 +1189,150 @@ def run_observed(
         "endpoint": endpoint,
         "upper_bound_usd": upper,
         "budget": budget,
+    }
+
+
+def calibrate_capability(
+    capability: str,
+    *,
+    model: str | None = None,
+    store: EvalStore | None = None,
+    root: Path | None = None,
+    solver_factory: Any | None = None,
+) -> dict[str, Any]:
+    """Baseline-only probe. Records are calibration, not capability-effect evidence."""
+    from dots_agent.capabilities.evidence import classify_baseline_sensitivity
+    from dots_agent.config import load_config
+    from dots_agent.evals.pi_solver import PiEvalSolver
+    from dots_agent.evals.registry import fixtures_root, load_registry, registry_path
+    from dots_agent.evals.runner import prepare_workdir
+    from dots_agent.evals.scorers import score_task
+    from dots_agent.pi_models import resolve_pi_selection
+    from dots_agent.providers import bind_local_model, detect_local
+
+    root = root or dots_root()
+    report = validate_registry(root)
+    if not report["ok"]:
+        raise ValueError("; ".join(report["errors"]))
+    experiment = find_experiment(capability, root=root)
+    if experiment.get("observed") is False:
+        return {
+            "ok": False,
+            "status": str(experiment.get("block_status") or "EXPERIMENT_INELIGIBLE"),
+            "reason": str(experiment.get("block_reason") or "this experiment cannot exercise the capability"),
+            "capability": capability,
+            "record_type": "calibration",
+            "applied": False,
+        }
+    store = store or EvalStore(Path.home() / ".local" / "state" / "dots" / "agents" / "evals")
+    policy = load_policy(root)
+    known = {task.id: task for task in load_registry(registry_path(root))}
+    task_ids = [str(item) for item in experiment.get("tasks") or []]
+    chosen = [known[item] for item in task_ids if item in known]
+    if solver_factory is None:
+        local = detect_local(load_config())
+        if local is None or not local.healthy:
+            return _local_unavailable(local)
+        if model:
+            bound = bind_local_model(
+                local,
+                model,
+                require_tools=any(task.requires_tools for task in chosen),
+                require_structured=any(task.requires_structured_output for task in chosen),
+                min_context=max((task.context_tokens for task in chosen), default=0),
+            )
+            if not bound.get("ok"):
+                return {
+                    "ok": False,
+                    "status": "MODEL_INELIGIBLE",
+                    "reason": bound.get("reason"),
+                    "model": model,
+                    "record_type": "calibration",
+                    "applied": False,
+                }
+            local = bound["provider"]
+        selection = resolve_pi_selection(local)
+        provider = str(selection.get("provider") or "")
+        model_id = str(selection.get("model") or "")
+        endpoint = str(selection.get("endpoint") or "")
+    else:
+        provider, model_id, endpoint = "test", model or "fake-local", "http://127.0.0.1"
+        local = None
+    successes = 0
+    attempts = 0
+    work_root = store.root / "capability" / "calibration" / str(experiment.get("id"))
+    if work_root.exists():
+        shutil.rmtree(work_root)
+    work_root.mkdir(parents=True, exist_ok=True)
+    for index, task in enumerate(chosen):
+        work = work_root / f"{index:02d}" / "work"
+        hidden = prepare_workdir(fixtures_root(root) / task.fixture, work)
+        home = work_root / f"{index:02d}" / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        success = False
+        try:
+            if solver_factory is None:
+                solver = PiEvalSolver(
+                    provider=provider,
+                    model=model_id,
+                    home=home,
+                    endpoint=endpoint,
+                    extra_args=["--no-context-files"],
+                    require_sandbox=True,
+                )
+            else:
+                solver = solver_factory(home=home, provider=provider, model=model_id, skills={})
+            meta = solver.solve(task, work) or {}
+            if meta.get("ok") is False and meta.get("failure_class"):
+                success = False
+            else:
+                scored = score_task(work, task.scorer, task.expected, hidden_dir=hidden)
+                success = bool(scored.get("passed"))
+        except Exception:
+            success = False
+        attempts += 1
+        successes += int(success)
+        store.append_capability_attempt(
+            {
+                "schema_version": 1,
+                "record_type": "calibration",
+                "experiment_id": experiment.get("id"),
+                "capability_id": capability,
+                "arm": "baseline",
+                "task_id": task.id,
+                "task_class": experiment.get("task_class"),
+                "model": model_id,
+                "provider": provider,
+                "execution_mode": "local",
+                "evidence_source": "calibration",
+                "success": success,
+                "valid": True,
+                "policy_version": policy["policy_version"],
+                "comparison": "calibration",
+            }
+        )
+    sensitivity = classify_baseline_sensitivity(successes, attempts, policy)
+    advice = {
+        "FLOOR_EFFECT": "Choose a stronger model or easier/more varied suite before collecting capability-effect evidence.",
+        "CEILING_EFFECT": "Choose a harder suite before collecting capability-effect evidence.",
+        "INFORMATIVE": "Proceed with paired experiment.",
+        "INSUFFICIENT_PAIRS": "Calibration did not run any baseline tasks.",
+    }[sensitivity]
+    shutil.rmtree(work_root, ignore_errors=True)
+    return {
+        "ok": True,
+        "status": "CALIBRATED",
+        "record_type": "calibration",
+        "capability": capability,
+        "model": f"{provider}/{model_id}" if provider and model_id else model_id,
+        "provider": provider,
+        "endpoint": endpoint,
+        "tasks": attempts,
+        "baseline_successes": successes,
+        "baseline_attempts": attempts,
+        "sensitivity": sensitivity,
+        "recommendation": advice,
+        "applied": False,
     }
 
 

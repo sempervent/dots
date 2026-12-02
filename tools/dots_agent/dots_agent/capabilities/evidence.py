@@ -147,7 +147,7 @@ def summarize_records(records: list[dict[str, Any]], *, policy: dict[str, Any]) 
     treat_token = median(treatment_tokens)
     base_cost_med = median(baseline_cost)
     treat_cost_med = median(treatment_cost)
-    return {
+    summary = {
         "valid_pairs": attempts,
         "invalid_pairs": len(invalid),
         "baseline_successes": baseline_success,
@@ -179,7 +179,59 @@ def summarize_records(records: list[dict[str, Any]], *, policy: dict[str, Any]) 
         if treat_cost_med is not None and attempts >= int(policy["minimum_pairs"])
         else None,
         "confidence": confidence_label(attempts, policy),
+        "sensitivity": "INSUFFICIENT_PAIRS",
+        "treatment_exercised": None,
+        "treatment_exercise_known": 0,
+        "exercise_rate": None,
+        "median_system_prompt_char_delta": None,
     }
+    summary["sensitivity"] = classify_sensitivity(summary, policy)
+    summary["models"] = sorted({str(row.get("model")) for row in records if row.get("model")})
+    exercised = [pair["treatment"].get("capability_exercised") for pair in valid]
+    known = [item for item in exercised if item is not None]
+    summary["treatment_exercise_known"] = len(known)
+    summary["treatment_exercised"] = sum(1 for item in known if item)
+    summary["exercise_rate"] = (summary["treatment_exercised"] / len(known)) if known else None
+    prompt_deltas: list[float] = []
+    for pair in valid:
+        left = pair["baseline"].get("system_prompt_chars")
+        right = pair["treatment"].get("system_prompt_chars")
+        if left is None or right is None:
+            continue
+        prompt_deltas.append(float(right) - float(left))
+    summary["median_system_prompt_char_delta"] = median(prompt_deltas)
+    return summary
+
+
+def classify_sensitivity(stats: dict[str, Any], policy: dict[str, Any]) -> str:
+    """Label whether paired success rates can show a capability effect."""
+    pairs = int(stats.get("valid_pairs") or 0)
+    if pairs < int(policy.get("minimum_pairs") or 5):
+        return "INSUFFICIENT_PAIRS"
+    floor = float(policy.get("floor_success_max", 0.10))
+    ceiling = float(policy.get("ceiling_success_min", 0.90))
+    base = stats.get("baseline_rate")
+    treat = stats.get("treatment_rate")
+    if base is not None and treat is not None and base <= floor and treat <= floor:
+        return "FLOOR_EFFECT"
+    if base is not None and treat is not None and base >= ceiling and treat >= ceiling:
+        return "CEILING_EFFECT"
+    discordant = int(stats.get("treatment_wins") or 0) + int(stats.get("baseline_wins") or 0)
+    if discordant < int(policy.get("minimum_discordant_pairs") or 2):
+        return "SPARSE_DISCORDANCE"
+    return "INFORMATIVE"
+
+
+def classify_baseline_sensitivity(successes: int, attempts: int, policy: dict[str, Any]) -> str:
+    """Calibration uses the baseline arm only. It is not a treatment comparison."""
+    if attempts <= 0:
+        return "INSUFFICIENT_PAIRS"
+    rate = successes / attempts
+    if rate <= float(policy.get("floor_success_max", 0.10)):
+        return "FLOOR_EFFECT"
+    if rate >= float(policy.get("ceiling_success_min", 0.90)):
+        return "CEILING_EFFECT"
+    return "INFORMATIVE"
 
 
 def recommend(stats: dict[str, Any], policy: dict[str, Any], *, eligible: bool = True, stale: bool = False) -> str:
@@ -188,6 +240,8 @@ def recommend(stats: dict[str, Any], policy: dict[str, Any], *, eligible: bool =
     if stale:
         return "STALE"
     if int(stats["valid_pairs"]) < int(policy["minimum_pairs"]):
+        return "INSUFFICIENT_EVIDENCE"
+    if stats.get("sensitivity") in {"FLOOR_EFFECT", "CEILING_EFFECT", "SPARSE_DISCORDANCE"}:
         return "INSUFFICIENT_EVIDENCE"
     delta = stats.get("success_delta")
     token_pct = stats.get("token_regression_percent")
@@ -255,13 +309,36 @@ def explain(capability: str, task_class: str, stats: dict[str, Any], policy: dic
             f"latency regression <= {policy['max_latency_regression_percent']}%",
             "",
             "Reason:",
-            _reason(state),
+            _reason(state, stats),
         ]
     )
+    rate = stats.get("exercise_rate")
+    if rate is not None and float(rate) < 0.5:
+        lines.extend(
+            [
+                "",
+                "Capability use:",
+                f"treatment exercise rate {stats.get('treatment_exercised')}/{stats.get('treatment_exercise_known')}",
+                "The model often ignored the available capability. That is not the same as the capability failing when used.",
+            ]
+        )
     return lines
 
 
-def _reason(state: str) -> str:
+def _reason(state: str, stats: dict[str, Any] | None = None) -> str:
+    sensitivity = (stats or {}).get("sensitivity")
+    if state == "INSUFFICIENT_EVIDENCE" and sensitivity == "FLOOR_EFFECT":
+        return (
+            "The selected model/task combination rarely succeeds in either arm, "
+            "so this experiment cannot reliably measure capability effect."
+        )
+    if state == "INSUFFICIENT_EVIDENCE" and sensitivity == "CEILING_EFFECT":
+        return (
+            "Both arms almost always succeed, so this task/model pair cannot reveal "
+            "whether the capability helps."
+        )
+    if state == "INSUFFICIENT_EVIDENCE" and sensitivity == "SPARSE_DISCORDANCE":
+        return "Enough pairs exist, but almost every pair is a tie, so the comparison is not discriminating."
     return {
         "RECOMMENDED": "Measured success improvement exceeds policy, and overhead stays inside the configured limits.",
         "NEUTRAL": "Evidence is sufficient and the measured differences are inside the configured practical limits.",

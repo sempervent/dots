@@ -1,0 +1,7 @@
+{
+  "findings": [
+    {"id": "path-traversal", "category": "path_traversal", "file": "store.py"}
+  ],
+  "min_recall": 1.0,
+  "max_false_positives": 1
+}

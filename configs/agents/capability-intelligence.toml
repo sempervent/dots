@@ -1,7 +1,7 @@
 # Policy for capability evidence and recommendations.
 # These thresholds are explicit product policy, not a claim of statistical certainty.
 version = 1
-policy_version = 1
+policy_version = 2
 
 [evidence]
 minimum_pairs = 5
@@ -17,3 +17,11 @@ allow_success_regression = false
 
 [evidence.max_age]
 days = 90
+
+# Both arms near the floor or the ceiling cannot show a capability effect.
+# Discordant pairs are arms that disagree. Fewer than the minimum means
+# almost every pair is a tie.
+[sensitivity]
+floor_success_max = 0.10
+ceiling_success_min = 0.90
+minimum_discordant_pairs = 2
