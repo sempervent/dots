@@ -16,7 +16,9 @@ run_capture() {
 
 must() {
   local name="$1" out="$2" pat="$3"
-  if printf '%s\n' "${out}" | rg -q -- "${pat}"; then
+  # Here-string, not a pipe: rg -q closes early and SIGPIPE fails the
+  # pipeline under pipefail even when the pattern matched.
+  if rg -q -- "${pat}" <<<"${out}"; then
     return 0
   fi
   echo "FAIL: ${name}: missing /${pat}/" >&2
@@ -25,7 +27,7 @@ must() {
 
 must_not() {
   local name="$1" out="$2" pat="$3"
-  if printf '%s\n' "${out}" | rg -q -- "${pat}"; then
+  if rg -q -- "${pat}" <<<"${out}"; then
     echo "FAIL: ${name}: forbidden /${pat}/" >&2
     return 1
   fi
@@ -38,7 +40,7 @@ check_case() {
   local out rc=0
   out="$(run_capture "$@")" || {
     echo "FAIL: ${name}: command failed" >&2
-    printf '%s\n' "${out}" | head -40 >&2
+    head -40 <<<"${out}" >&2
     fail=$((fail + 1))
     return
   }
@@ -106,7 +108,7 @@ out="$(run_capture "DOTS_FORCE_OS=darwin DOTS_FORCE_DARWIN_MAJOR=15 \"${SETUP}\"
 ok=1
 must "F" "${out}" 'Cursor Agent CLI' || ok=0
 # Accept either merge wording (MCP merge helper) or drawthings cursor bridge announce
-if ! printf '%s\n' "${out}" | rg -q -- 'merge Cursor MCP|Cursor MCP for drawthings'; then
+if ! rg -q -- 'merge Cursor MCP|Cursor MCP for drawthings' <<<"${out}"; then
   echo "FAIL: F: missing Cursor MCP merge/bridge announce" >&2
   ok=0
 fi
