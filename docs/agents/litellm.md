@@ -47,3 +47,11 @@ requires the variable (no predictable fallback such as `sk-dots-litellm-local`).
 
 Doctor reports `LiteLLM master key SET|UNSET` only — the value is never printed,
 logged, or written to the ledger.
+
+Remote capability evaluation does not give Pi the master key. The control
+process calls `POST /key/generate` with `key_type = llm_api`, a model
+allowlist, `max_budget`, and `duration` (30 minutes), then `POST /key/delete`
+when the run ends. The current gateway image is
+`ghcr.io/berriai/litellm:main-latest`. If key creation fails, evaluation
+returns `REMOTE_CREDENTIAL_UNAVAILABLE` and does not fall back to the master
+key.

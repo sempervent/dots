@@ -83,12 +83,20 @@ relax sandbox, credential, or remote-write policy.
 
 ## Credentials
 
-| Process | OpenRouter key | LiteLLM master key |
-|---------|----------------|--------------------|
-| Pi / bash | **No** | **No** |
-| model-scout | Yes (catalog) | No |
-| dots-expert | No | Yes |
-| LiteLLM Compose | Yes | Yes |
+| Process | OpenRouter key | LiteLLM master key | Eval virtual key |
+|---------|----------------|--------------------|------------------|
+| Pi / bash | **No** | **No** | Only while a remote eval arm is running |
+| model-scout | Yes (catalog) | No | No |
+| dots-expert | No | Yes | No |
+| LiteLLM Compose | Yes | Yes | No |
+| Capability control process | No | Yes, to mint and revoke | Created, then revoked |
+
+The arm sandbox denies reads of that arm's `models.json`. The file is removed
+after the arm exits. Security-audit fixtures keep expected findings under
+`_hidden/`, which is stripped from the agent work directory. Seeded secrets
+are synthetic (`fixture-token-not-a-real-secret`). Draw Things stays out of
+observed experiments: its CLI writes through a process boundary DOTS cannot
+prove is confined to the arm directory. Safe mode is unchanged.
 
 Pi does **not** receive a full parent `os.environ.copy()`.
 

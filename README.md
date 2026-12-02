@@ -32,6 +32,7 @@ ground traditionally. Expert scripts remain available underneath for automation.
 ./dots skills list         # curated Agent Skills
 ./dots mcp list            # curated MCP servers and permissions
 ./dots agent capabilities  # skills, MCP, clients, runtime, and advisory evidence
+./dots skills reconcile    # compare desired skills with reviewed refs
 ./dots install hyperfine   # persist owning group (or prompt leaf vs owner)
 ./dots install raycast --only --yes   # explicit leaf only; does not enable mactools
 ./dots upgrade             # upgrade managed software in active profile

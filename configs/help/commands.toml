@@ -145,8 +145,14 @@ description = "Read-only harness diagnostics including sandbox FAIL/WARN/OK."
 command = "dots agent capabilities --json"
 description = "Versioned inventory of skills, MCP, clients, runtime, and advisory evidence."
 [[commands.examples]]
-command = "dots agent capabilities eval skill:systematic-debugging --local"
-description = "Run a sandboxed paired experiment on the configured local model."
+command = "dots agent capabilities eval skill:systematic-debugging --local --model MODEL"
+description = "Run a sandboxed paired experiment on an explicit local model."
+[[commands.examples]]
+command = "dots agent capabilities calibrate skill:systematic-debugging --local"
+description = "Baseline-only probe. Not capability-effect evidence."
+[[commands.examples]]
+command = "dots agent capabilities models --local"
+description = "List local models the capability harness can select."
 [[commands.examples]]
 command = "dots agent capabilities eval skill:systematic-debugging --simulate"
 description = "Developer simulation. Not eligible for a production recommendation."
@@ -227,7 +233,7 @@ description = "Explain one package's ownership and installability state."
 
 [[commands]]
 name = "skills"
-usage = "dots skills [list|status|show|find|check|audit|update]"
+usage = "dots skills [list|status|show|find|check|audit|update|reconcile]"
 category = "ai"
 description = "Curated Agent Skills inventory, audit, and explicit updates."
 mutating = true
@@ -239,8 +245,11 @@ description = "List curated skills."
 command = "dots skills audit"
 description = "Validate manifests and installed skills without executing them."
 [[commands.examples]]
-command = "dots skills update NAME --plan"
-description = "Show a staged update diff and static review."
+command = "dots skills update NAME --reviewed --plan"
+description = "Stage the pinned reviewed source and show the diff. Does not apply."
+[[commands.examples]]
+command = "dots skills reconcile"
+description = "Report desired skills as CURRENT, DRIFTED, UNVERIFIED, MISSING, or UPDATE_AVAILABLE."
 [[commands.examples]]
 command = "dots skills update NAME --candidate PATH --evaluate"
 description = "Compare a staged candidate with the installed skill without applying it."

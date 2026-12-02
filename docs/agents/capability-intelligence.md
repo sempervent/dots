@@ -127,21 +127,39 @@ A debugging result is not reused as a documentation result.
 `dots skills`, or `dots mcp`.
 
 `--local` runs the configured Ollama or llama.cpp model through `PiEvalSolver`
-and Pi's `--mode rpc` interface. Each arm gets a fresh fixture copy and an
-isolated `HOME`. The scorer stays outside the model. If no local provider is
-healthy the command returns `LOCAL_EVALUATION_UNAVAILABLE` and does not fall
-back to simulation, an oracle, or a remote model.
+and Pi's `--mode rpc` interface. Pass `--model` to choose a served model
+instead of the provider default. The model must exist, the provider must be
+reachable, and a task that requires tools or a larger context is refused with
+`MODEL_INELIGIBLE` before any pair starts. Each arm gets a fresh fixture copy
+and an isolated `HOME`. The scorer stays outside the model. If no local
+provider is healthy the command returns `LOCAL_EVALUATION_UNAVAILABLE` and
+does not fall back to simulation, an oracle, or a remote model.
 
-`--remote` also requires `--model` and `--budget`. A terminal asks for
-confirmation unless `--yes` is set. A non-interactive run without `--yes` is
-refused. The estimated upper bound is pairs × 2 arms × the per-attempt
-estimate. If that bound exceeds the budget, the command is refused before the
-first paid request. Later pairs stop with `INCOMPLETE_BUDGET` when the
-remaining budget cannot cover the next pair. Completed pairs are kept. Pi
-talks to the local LiteLLM gateway. `OPENROUTER_API_KEY` is not placed in the
-experiment environment. The arm-local `models.json` holds the LiteLLM master
-key because Pi has no narrower gateway credential. That file is mode `0600`
-and is not copied into evidence.
+```bash
+./dots agent capabilities models --local
+./dots agent capabilities calibrate skill:systematic-debugging --local --model qwen3.5:latest
+./dots agent capabilities eval skill:systematic-debugging --local --model qwen3.5:latest --runs 5
+```
+
+`calibrate` runs baseline tasks only and stores `record_type = calibration`.
+Those rows are not capability-effect evidence. Use it to see whether the
+model and suite can produce an informative comparison before spending paired
+trials.
+
+`--remote` also requires `--model` and `--budget`. The CLI and the TUI share
+`plan_remote_evaluation`. A terminal asks for confirmation unless `--yes` is
+set. A non-interactive run without `--yes` is refused. The estimated upper
+bound is pairs × 2 arms × the per-attempt estimate. If that bound exceeds the
+budget, the command is refused before the first paid request. Later pairs
+stop with `INCOMPLETE_BUDGET` when the remaining budget cannot cover the next
+pair. Completed pairs are kept. The control process uses `LITELLM_MASTER_KEY`
+only to create a virtual key scoped to the selected model, the experiment
+budget, a 30 minute lifetime, and LiteLLM `llm_api` routes. Pi receives that
+virtual key in an arm-local `models.json` (mode `0600`). The master key is
+not written there. The virtual key is revoked when the run finishes or fails,
+and the arm file is deleted. If the virtual key cannot be created, the status
+is `REMOTE_CREDENTIAL_UNAVAILABLE`. There is no master-key fallback.
+`OPENROUTER_API_KEY` is not placed in the experiment environment.
 
 `--simulate` is labeled `evidence_source = simulation`. It prints
 `SIMULATION ONLY` and is not eligible for a production recommendation. Real
@@ -190,24 +208,44 @@ a server only when the server id is unambiguous. Otherwise `server_id` is
 
 ## Skill use and footprint
 
-Installed is not used. Observation has four levels: `availability`,
-`presentation`, `load`, and `invocation`. Pi 1.5.0 does not emit a skill-read
-or skill-invoke event, so load and invocation stay `unknown` unless such an
-event is actually present. Projecting a skill with `--skill` sets
-`presentation` to `provided`. That is not invocation. The response text is
-not searched for the skill name.
+Installed is not used. Observation records `availability`, `presentation`,
+`load`, and `invocation`. Pi 1.5.0 still has no semantic skill-invoke event,
+so `invocation` stays `unknown`. Eval runs load
+`configs/pi/extensions/dots-eval-observer.ts` into the arm home. It records
+whether skills were advertised, whether `SKILL.md` was read
+(`instructions_read`), how many `references/` files were read, the system
+prompt character count, and an explicit `/skill:name` flag. It does not
+record prompt text, file contents, tool arguments, or tool results. A
+treatment that succeeds without reading the skill or calling the MCP server
+stays valid and is marked `capability_exercised = false`. The explanation
+names a low exercise rate when fewer than half of the known treatment arms
+used the capability.
+
+Sensitivity is computed from `configs/agents/capability-intelligence.toml`:
+
+| State | Meaning |
+| --- | --- |
+| `INSUFFICIENT_PAIRS` | Fewer valid pairs than `minimum_pairs`. |
+| `FLOOR_EFFECT` | Both arms succeed at or below `floor_success_max` (0.10). |
+| `CEILING_EFFECT` | Both arms succeed at or above `ceiling_success_min` (0.90). |
+| `SPARSE_DISCORDANCE` | Fewer discordant pairs than `minimum_discordant_pairs` (2). |
+| `INFORMATIVE` | The suite can show a capability effect. |
+
+A floor, ceiling, or sparse result is `INSUFFICIENT_EVIDENCE`. It is not
+`NOT_RECOMMENDED`. Evidence keeps the provider and model identity. Results
+from one local model are not pooled with another.
 
 Token footprint is reported by method and those methods are not compared as
 if they were the same number:
 
 1. `paired_model_usage` — median treatment input tokens minus baseline input
-   tokens from observed pairs, when Pi reports usage.
-2. `provider_tokenizer` — only when the configured provider exposes a stable
-   tokenizer. The Ollama server on the development host returned 404 for
-   `/api/tokenize`, and no stable llama.cpp tokenizer was available, so this
-   release does not invent one.
-3. `bytes_div_4_estimate` — `SKILL.md` size divided by 4. This remains the
-   labeled static fallback.
+   tokens from observed pairs, when Pi reports usage. This is the primary
+   footprint.
+2. `system_prompt_char_delta` — paired change in system-prompt characters.
+   This is diagnostic metadata, not a token count.
+3. `bytes_div_4_estimate` — `SKILL.md` size divided by 4, labeled
+   `rough static estimate`. It is not an exact tokenizer count. Provider
+   tokenizer endpoints were unavailable, and this release does not add one.
 
 Files under `references/`, `scripts/`, and `assets/` are not counted as
 always loaded.

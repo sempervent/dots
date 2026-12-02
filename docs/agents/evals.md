@@ -72,3 +72,12 @@ scorer answers into the agent prompt. `--local` and a budgeted `--remote` run
 record `evidence_source = observed`. `--simulate` records `simulation` and is
 excluded from production recommendations. See
 [Capability intelligence](capability-intelligence.md).
+
+Observed experiments have to fit the capability. `security-audit` tasks use
+`security_findings` against hidden seeded categories. `code-simplifier` tasks
+use `structural_complexity`: pytest must pass, and an AST branch count must
+fall without dropping below the fixture statement floor. `dots-model-scout`
+tasks select a model from a fixture catalog. The treatment process receives
+`DOTS_MODEL_SCOUT_CATALOG_FIXTURE`; production catalog fetches ignore that
+variable. Draw Things remains `observed = false` with
+`EXPERIMENT_INELIGIBLE: cannot safely confine current Draw Things process/output boundary`.
