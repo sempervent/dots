@@ -818,7 +818,7 @@ def cmd_capabilities(args: argparse.Namespace) -> int:
     extra = [part for part in (getattr(args, "cap_args", None) or []) if part != "--"]
     if extra and extra[0] == "bundles":
         return cmd_bundles(extra[1:])
-    if extra and extra[0] in {"eval", "results", "compare", "explain", "recommend"}:
+    if extra and extra[0] in {"eval", "results", "compare", "explain", "recommend", "calibrate", "models"}:
         return cmd_intelligence(extra)
     return render(bool(getattr(args, "json", False)), getattr(args, "profile", "") or None)
 
@@ -958,7 +958,7 @@ def build_parser() -> argparse.ArgumentParser:
     cap = sub.add_parser("capabilities", help="Unified capability inventory and evidence")
     cap.add_argument("--json", action="store_true")
     cap.add_argument("--profile", default="", help="Profile to resolve; default is the active profile")
-    cap.add_argument("cap_args", nargs=argparse.REMAINDER, help="eval, results, compare, explain, or recommend")
+    cap.add_argument("cap_args", nargs=argparse.REMAINDER, help="eval, results, compare, explain, recommend, calibrate, or models")
 
     bundles = sub.add_parser("bundles", help="Curated capability bundle advisory")
     bundles.add_argument("bundle_args", nargs=argparse.REMAINDER)

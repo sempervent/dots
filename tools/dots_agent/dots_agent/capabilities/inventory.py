@@ -203,7 +203,11 @@ def _skill_footprint(name: str, home: Path) -> dict[str, Any]:
         "estimate_method": "bytes_div_4_estimate",
         "observed_reference_tokens": None,
         "observed": "unavailable",
-        "static": {"tokens": static_tokens, "method": "bytes_div_4_estimate"},
+        "static": {
+            "tokens": static_tokens,
+            "method": "bytes_div_4_estimate",
+            "label": "rough static estimate",
+        },
         "measured": None,
     }
 

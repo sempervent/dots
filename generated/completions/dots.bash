@@ -26,7 +26,7 @@ _dots_complete() {
   local component_subs='list active show help'
   local ai_subs='status doctor up down help'
   local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities bundles costs gateway'
-  local skill_subs='list status show find check audit update'
+  local skill_subs='list status show find check audit update reconcile'
   local skill_ids='skill-security-review systematic-debugging verification-methodology implementation-planning spec-driven-development software-architecture software-architecture-analysis secure-software-engineering technical-documentation adr-authoring cli-builder docker-compose kubernetes terraform release-engineering playwright archify agent-evals-and-observability agent-production-operations litellm ml-engineering workflow-architect capacity-and-cost-engineering privacy-engineering product-analytics-and-measurement telemetry security-audit agents-md code-simplifier skill-authoring hf-cli frontend-design'
   local mcp_subs='list show status doctor search inspect enable disable plan sync audit'
   local mcp_ids='dots-model-scout dots-expert drawthings'
@@ -124,7 +124,7 @@ _dots_complete() {
     if [[ ${COMP_CWORD} -eq 2 ]]; then
       COMPREPLY=($(compgen -W "${agent_subs}" -- "${cur}"))
     elif [[ ${sub} == capabilities ]]; then
-      COMPREPLY=($(compgen -W "eval results compare explain recommend --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history" -- "${cur}"))
+      COMPREPLY=($(compgen -W "eval results compare explain recommend calibrate models --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history" -- "${cur}"))
     elif [[ ${sub} == bundles ]]; then
       COMPREPLY=($(compgen -W "list show status audit plan --profile" -- "${cur}"))
     fi

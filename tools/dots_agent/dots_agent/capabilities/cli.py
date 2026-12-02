@@ -72,6 +72,11 @@ def cmd_skills(argv: list[str]) -> int:
     update.add_argument("--yes", action="store_true")
     update.add_argument("--evaluate", action="store_true")
     update.add_argument("--candidate", default="")
+    update.add_argument("--reviewed", action="store_true")
+    reconcile = sub.add_parser("reconcile")
+    reconcile.add_argument("--plan", action="store_true")
+    reconcile.add_argument("--yes", action="store_true")
+    reconcile.add_argument("--profile", default="")
     update.add_argument("--local", action="store_true")
     update.add_argument("--simulate", action="store_true")
     update.add_argument("--remote", action="store_true")
@@ -140,8 +145,32 @@ def cmd_skills(argv: list[str]) -> int:
         if errors or (args.strict and warnings):
             return 1
         return 0
+    if args.action == "reconcile":
+        from dots_agent.capabilities.skills import reconcile_skills
+
+        reports = reconcile_skills(profile=args.profile or None, apply=bool(args.yes) and not args.plan)
+        for report in reports:
+            print(f"{report['name']}\t{report['status']}")
+            if report.get("error"):
+                print(f"  error {report['error']}")
+        if not args.yes or args.plan:
+            print("No skill was replaced.")
+        return 0 if all(not report.get("error") or report["status"] == "CURRENT" for report in reports) else 1
     if args.action == "update":
-        candidate = Path(args.candidate or os.environ.get("DOTS_SKILL_CANDIDATE", ""))
+        if args.reviewed:
+            if not args.name:
+                print("update --reviewed requires NAME", file=sys.stderr)
+                return 2
+            from dots_agent.capabilities.skills import stage_reviewed
+
+            try:
+                candidate = stage_reviewed(args.name)
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(str(exc).splitlines()[0], file=sys.stderr)
+                print("Current skill was not replaced.", file=sys.stderr)
+                return 1
+        else:
+            candidate = Path(args.candidate or os.environ.get("DOTS_SKILL_CANDIDATE", ""))
         if not args.name or not candidate.is_dir():
             print("update requires NAME and --candidate DIR (staged; not a blind npx update)", file=sys.stderr)
             return 2
@@ -418,7 +447,60 @@ def cmd_intelligence(argv: list[str]) -> int:
     rec = sub.add_parser("recommend", parents=[common])
     rec.add_argument("--history", action="store_true")
     rec.add_argument("--source", default="observed", choices=["observed", "simulation", "synthetic", "all"])
+    cal = sub.add_parser("calibrate", parents=[common])
+    cal.add_argument("capability")
+    cal.add_argument("--local", action="store_true")
+    cal.add_argument("--model", default="")
+    models = sub.add_parser("models", parents=[common])
+    models.add_argument("--local", action="store_true")
     args = parser.parse_args(argv)
+    if args.action == "models":
+        from dots_agent.config import load_config
+        from dots_agent.providers import detect_local, list_local_models, ollama_model_details
+
+        local = detect_local(load_config())
+        if local is None or not local.healthy:
+            print("Local capability models unavailable.")
+            print(f"provider {getattr(local, 'name', None)}")
+            print(f"endpoint {getattr(local, 'base_url', None)}")
+            return 2
+        rows = list_local_models(local)
+        print(f"provider {local.name}")
+        print(f"endpoint {local.base_url}")
+        for row in rows:
+            tool_use = row.get("tool_use")
+            structured = row.get("structured_output")
+            if local.name == "ollama":
+                details = ollama_model_details(local.base_url, row["id"])
+                caps = {str(item).lower() for item in (details.get("capabilities") or [])}
+                if caps:
+                    tool_use = "tools" in caps
+                    structured = "structured_output" in caps or "json" in caps
+            print(f"{row['id']}\ttools={tool_use}\tstructured={structured}\tevidence=see capabilities results")
+        return 0
+    if args.action == "calibrate":
+        from dots_agent.capabilities.experiments import calibrate_capability
+
+        result = calibrate_capability(args.capability, model=args.model or None, store=_store_from_env())
+        if result.get("status") == "MODEL_INELIGIBLE":
+            print(f"MODEL_INELIGIBLE: {result.get('reason')}", file=sys.stderr)
+            return 2
+        if result.get("status") == "LOCAL_EVALUATION_UNAVAILABLE":
+            print("Local capability evaluation unavailable.", file=sys.stderr)
+            print(result.get("reason"), file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(result, indent=2, default=str))
+        else:
+            print(f"Capability:\n{result.get('capability')}")
+            print(f"Model:\n{result.get('model')}")
+            print(f"Tasks:\n{result.get('tasks')}")
+            print(f"Baseline calibration:\n{result.get('baseline_successes')}/{result.get('baseline_attempts')} successful")
+            print(f"Sensitivity:\n{result.get('sensitivity')}")
+            print(f"Recommendation:\n{result.get('recommendation')}")
+            print("Calibration is not capability-effect evidence.")
+            print("No profile was changed.")
+        return 0 if result.get("ok") else 1
     if args.action == "eval":
         if args.simulate and (args.local or args.remote):
             print("choose one of --simulate, --local, or --remote", file=sys.stderr)
@@ -439,23 +521,41 @@ def cmd_intelligence(argv: list[str]) -> int:
             else:
                 approved = bool(args.yes)
                 if args.remote and not approved:
-                    if sys.stdin.isatty():
-                        print(
-                            "\n".join(
-                                [
-                                    f"model {args.model}",
-                                    f"pairs {args.runs or 'experiment default'}",
-                                    f"attempts {(args.runs or 0) * 2}",
-                                    f"budget {args.budget}",
-                                    f"capability {args.capability}",
-                                    f"task class {args.task_class or 'experiment default'}",
-                                ]
-                            )
+                    from dots_agent.capabilities.experiments import plan_remote_evaluation
+
+                    try:
+                        plan = plan_remote_evaluation(
+                            args.capability,
+                            model=args.model or None,
+                            runs=args.runs,
+                            budget=args.budget,
+                            task_class=args.task_class or None,
                         )
+                    except KeyError as exc:
+                        print(str(exc), file=sys.stderr)
+                        return 1
+                    print(
+                        "\n".join(
+                            [
+                                f"model {plan.get('model')}",
+                                f"pairs {plan.get('pairs')}",
+                                f"attempts {plan.get('attempts')}",
+                                f"budget {plan.get('budget')}",
+                                f"capability {plan.get('capability')}",
+                                f"task class {plan.get('task_class')}",
+                                f"gateway {plan.get('gateway')}",
+                            ]
+                        )
+                    )
+                    if sys.stdin.isatty():
                         answer = input("Proceed with paid evaluation? [y/N] ").strip().lower()
                         approved = answer in {"y", "yes"}
                     if not approved:
                         print("Refusing remote capability evaluation without confirmation. No paid call was made.", file=sys.stderr)
+                        return 2
+                    if not plan.get("ok"):
+                        print(f"REFUSED: {plan.get('reason')}", file=sys.stderr)
+                        print("No paid call was made.", file=sys.stderr)
                         return 2
                 result = run_observed(
                     args.capability,
@@ -482,8 +582,10 @@ def cmd_intelligence(argv: list[str]) -> int:
             print(file=sys.stderr)
             print("No remote call was attempted.", file=sys.stderr)
             return 2
-        if result.get("status") == "REFUSED":
-            print(f"REFUSED: {result.get('reason')}", file=sys.stderr)
+        if result.get("status") in {"REFUSED", "REMOTE_CREDENTIAL_UNAVAILABLE", "MODEL_INELIGIBLE"}:
+            print(f"{result.get('status')}: {result.get('reason')}", file=sys.stderr)
+            if result.get("status") == "REMOTE_CREDENTIAL_UNAVAILABLE":
+                print("Remote evaluation unavailable: could not create scoped LiteLLM credential.", file=sys.stderr)
             print("No paid call was made.", file=sys.stderr)
             return 2
         if args.json:
@@ -652,7 +754,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if head == "capabilities":
         rest = argv[1:]
-        if rest and rest[0] in {"eval", "results", "compare", "explain", "recommend"}:
+        if rest and rest[0] in {"eval", "results", "compare", "explain", "recommend", "calibrate", "models"}:
             return cmd_intelligence(rest)
         parser = argparse.ArgumentParser(prog="dots agent capabilities")
         parser.add_argument("--json", action="store_true")

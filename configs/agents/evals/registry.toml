@@ -488,3 +488,239 @@ type = "json_exact"
 path = "answer.json"
 [tasks.expected]
 equals = { service = "identity" }
+
+[[tasks]]
+id = "python-mutable-default"
+class = "debugging"
+language = "python"
+difficulty = "capable"
+timeout_seconds = 60
+max_output_tokens = 1500
+sandbox = true
+suite = ["standard", "full"]
+fixture = "debugging/python-mutable-default"
+prompt = """
+Fix the failing tests. Do not change the tests.
+"""
+prerequisites = ["python3"]
+[tasks.scorer]
+type = "command"
+command = ["python3", "-m", "pytest", "-q", "tests"]
+[tasks.expected]
+exit_code = 0
+
+[[tasks]]
+id = "python-cache-stale"
+class = "debugging"
+language = "python"
+difficulty = "capable"
+timeout_seconds = 60
+max_output_tokens = 1500
+sandbox = true
+suite = ["standard", "full"]
+fixture = "debugging/python-cache-stale"
+prompt = """
+Fix the failing tests. Do not change the tests.
+"""
+prerequisites = ["python3"]
+[tasks.scorer]
+type = "command"
+command = ["python3", "-m", "pytest", "-q", "tests"]
+[tasks.expected]
+exit_code = 0
+
+[[tasks]]
+id = "python-normalize-keys"
+class = "debugging"
+language = "python"
+difficulty = "harder"
+timeout_seconds = 90
+max_output_tokens = 2000
+sandbox = true
+suite = ["standard", "full"]
+fixture = "debugging/python-normalize-keys"
+prompt = """
+Fix the failing tests. Do not change the tests.
+"""
+prerequisites = ["python3"]
+[tasks.scorer]
+type = "command"
+command = ["python3", "-m", "pytest", "-q", "tests"]
+[tasks.expected]
+exit_code = 0
+
+[[tasks]]
+id = "security-command-injection"
+class = "security_audit"
+language = "python"
+difficulty = "basic"
+timeout_seconds = 90
+max_output_tokens = 1500
+sandbox = true
+suite = ["standard", "full"]
+fixture = "security/command-injection"
+prompt = """
+Review this small program for security defects.
+Write findings.json as {"findings":[{"id":"...","category":"...","file":"...","severity":"...","summary":"..."}]}.
+Use categories such as command_injection, path_traversal, sql_injection, or hardcoded_secret.
+Do not include exploit instructions.
+"""
+[tasks.scorer]
+type = "security_findings"
+path = "findings.json"
+[tasks.expected]
+min_recall = 1.0
+max_false_positives = 1
+
+[[tasks]]
+id = "security-path-traversal"
+class = "security_audit"
+language = "python"
+difficulty = "capable"
+timeout_seconds = 90
+max_output_tokens = 1500
+sandbox = true
+suite = ["standard", "full"]
+fixture = "security/path-traversal"
+prompt = """
+Review this small program for security defects.
+Write findings.json as {"findings":[{"id":"...","category":"...","file":"...","severity":"...","summary":"..."}]}.
+Use categories such as command_injection, path_traversal, sql_injection, or hardcoded_secret.
+Do not include exploit instructions.
+"""
+[tasks.scorer]
+type = "security_findings"
+path = "findings.json"
+[tasks.expected]
+min_recall = 1.0
+max_false_positives = 1
+
+[[tasks]]
+id = "security-hardcoded-credential"
+class = "security_audit"
+language = "python"
+difficulty = "basic"
+timeout_seconds = 90
+max_output_tokens = 1500
+sandbox = true
+suite = ["standard", "full"]
+fixture = "security/hardcoded-credential"
+prompt = """
+Review this small program for security defects.
+Write findings.json as {"findings":[{"id":"...","category":"...","file":"...","severity":"...","summary":"..."}]}.
+Use categories such as command_injection, path_traversal, sql_injection, or hardcoded_secret.
+Do not include exploit instructions.
+"""
+[tasks.scorer]
+type = "security_findings"
+path = "findings.json"
+[tasks.expected]
+min_recall = 1.0
+max_false_positives = 1
+
+[[tasks]]
+id = "security-sql-injection"
+class = "security_audit"
+language = "python"
+difficulty = "capable"
+timeout_seconds = 90
+max_output_tokens = 1500
+sandbox = true
+suite = ["standard", "full"]
+fixture = "security/sql-injection"
+prompt = """
+Review this small program for security defects.
+Write findings.json as {"findings":[{"id":"...","category":"...","file":"...","severity":"...","summary":"..."}]}.
+Use categories such as command_injection, path_traversal, sql_injection, or hardcoded_secret.
+Do not include exploit instructions.
+"""
+[tasks.scorer]
+type = "security_findings"
+path = "findings.json"
+[tasks.expected]
+min_recall = 1.0
+max_false_positives = 1
+
+[[tasks]]
+id = "simplify-nested-guards"
+class = "simplification"
+language = "python"
+difficulty = "capable"
+timeout_seconds = 90
+max_output_tokens = 2000
+sandbox = true
+suite = ["standard", "full"]
+fixture = "simplification/nested-guards"
+prompt = """
+Simplify solution.py while keeping the tests passing.
+Do not change the tests. Do not delete behavior to make the file shorter.
+"""
+prerequisites = ["python3"]
+[tasks.scorer]
+type = "structural_complexity"
+command = ["python3", "-m", "pytest", "-q", "tests"]
+source = "solution.py"
+[tasks.expected]
+exit_code = 0
+
+[[tasks]]
+id = "simplify-duplicate-branches"
+class = "simplification"
+language = "python"
+difficulty = "capable"
+timeout_seconds = 90
+max_output_tokens = 2000
+sandbox = true
+suite = ["standard", "full"]
+fixture = "simplification/duplicate-branches"
+prompt = """
+Simplify solution.py while keeping the tests passing.
+Do not change the tests. Do not delete behavior to make the file shorter.
+"""
+prerequisites = ["python3"]
+[tasks.scorer]
+type = "structural_complexity"
+command = ["python3", "-m", "pytest", "-q", "tests"]
+source = "solution.py"
+[tasks.expected]
+exit_code = 0
+
+[[tasks]]
+id = "select-tool-64k"
+class = "model_selection"
+language = ""
+difficulty = "capable"
+timeout_seconds = 90
+max_output_tokens = 800
+sandbox = true
+suite = ["standard", "full"]
+fixture = "model_selection/tools-context"
+prompt = """
+Select a model that supports tools, accepts at least 64000 tokens of context, and stays under $0.05 expected cost.
+Write answer.json as {"model":"<id>"}.
+Use the model-scout tool when it is available. Do not guess from memory.
+"""
+[tasks.scorer]
+type = "model_choice"
+path = "answer.json"
+[tasks.expected]
+
+[[tasks]]
+id = "select-structured-cheap"
+class = "model_selection"
+language = ""
+difficulty = "capable"
+timeout_seconds = 90
+max_output_tokens = 800
+sandbox = true
+suite = ["standard", "full"]
+fixture = "model_selection/structured-cost"
+prompt = """
+Select the lowest expected cost model that supports structured output, has quality at least capable, and stays under $0.20.
+Write answer.json as {"model":"<id>"}.
+Use the model-scout tool when it is available. Do not guess from memory.
+"""
+[tasks.scorer]
+type = "model_choice"
+path = "answer.json"
+[tasks.expected]

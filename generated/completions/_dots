@@ -234,7 +234,7 @@ _dots() {
       elif (( CURRENT == 3 )) && [[ ${words[2]} == route ]]; then
         _values 'route' --task --language --context --output --quality --max-cost --simulate --local --json --help
       elif (( CURRENT == 3 )) && [[ ${words[2]} == capabilities ]]; then
-        _values 'capabilities' eval results compare explain recommend --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history
+        _values 'capabilities' eval results compare explain recommend calibrate models --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history
       elif (( CURRENT == 3 )) && [[ ${words[2]} == bundles ]]; then
         _values 'bundles' list show status audit plan --profile
       else

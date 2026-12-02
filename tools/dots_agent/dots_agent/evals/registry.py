@@ -17,6 +17,9 @@ TASK_CLASSES = (
     "repo_navigation",
     "architecture",
     "general",
+    "security_audit",
+    "simplification",
+    "model_selection",
 )
 
 
@@ -40,7 +43,15 @@ class EvalTask:
 
     @property
     def requires_tools(self) -> bool:
-        return self.task_class in ("coding", "debugging", "tool_use", "repo_navigation")
+        return self.task_class in (
+            "coding",
+            "debugging",
+            "tool_use",
+            "repo_navigation",
+            "security_audit",
+            "simplification",
+            "model_selection",
+        )
 
     @property
     def requires_structured_output(self) -> bool:

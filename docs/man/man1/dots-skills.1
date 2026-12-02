@@ -1,11 +1,11 @@
 .\" GENERATED — DO NOT EDIT.
 .\" Source: configs/help/commands.toml + scripts/docs/generate_manpages.py
 .
-.TH DOTS\-SKILLS 1 "2026-11-02" "DOTS 1.15.1" "User Commands"
+.TH DOTS\-SKILLS 1 "2026-11-02" "DOTS 1.15.2" "User Commands"
 .SH NAME
 dots\-skills \- Curated Agent Skills inventory, audit, and explicit updates.
 .SH SYNOPSIS
-.B dots skills [list|status|show|find|check|audit|update]
+.B dots skills [list|status|show|find|check|audit|update|reconcile]
 .SH DESCRIPTION
 Curated Agent Skills inventory, audit, and explicit updates.
 .SH EXAMPLES
@@ -16,8 +16,12 @@ List curated skills.
 .B dots skills audit
 Validate manifests and installed skills without executing them.
 .TP
-.B dots skills update NAME \-\-plan
-Show a staged update diff and static review.
+.B dots skills update NAME \-\-reviewed \-\-plan
+Stage the pinned reviewed source and show the diff. Does not apply.
+.TP
+.B dots skills reconcile
+Report desired skills as CURRENT, DRIFTED, UNVERIFIED, MISSING, or
+UPDATE_AVAILABLE.
 .TP
 .B dots skills update NAME \-\-candidate PATH \-\-evaluate
 Compare a staged candidate with the installed skill without applying it.

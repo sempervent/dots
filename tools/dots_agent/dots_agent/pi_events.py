@@ -44,6 +44,32 @@ def _message_usage(event: dict[str, Any]) -> dict[str, int | float | None]:
     return {}
 
 
+def classify_skill_path(path: str) -> dict[str, str] | None:
+    """Classify a read path. Returns skill name or a references-relative name, never contents."""
+    parts = [part for part in str(path).replace("\\", "/").split("/") if part and part != "."]
+    if not parts:
+        return None
+    if parts[-1] == "SKILL.md" and len(parts) >= 2:
+        return {"kind": "instructions", "skill": parts[-2]}
+    if "references" in parts:
+        index = parts.index("references")
+        if index + 1 >= len(parts):
+            return None
+        return {"kind": "reference", "relative": "/".join(parts[index:])}
+    return None
+
+
+def _read_path(event: dict[str, Any]) -> str | None:
+    args = event.get("args")
+    if not isinstance(args, dict):
+        return None
+    for key in ("path", "file", "filePath", "file_path"):
+        value = args.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 def attribute_mcp_tool(tool_name: str, known_servers: set[str] | None = None) -> dict[str, str] | None:
     """Attribute an MCP tool name without guessing an ambiguous server."""
     name = str(tool_name or "")
@@ -88,6 +114,11 @@ def summarize_pi_events(
     mcp_servers: set[str] = set()
     mcp_calls: list[dict[str, Any]] = []
     last_snapshot: dict[str, int | float | None] = {}
+    instructions: set[str] | None = None
+    references: list[str] = []
+    advertised: list[str] | None = None
+    system_prompt_chars: int | None = None
+    explicit_skill_command = False
 
     for event in events:
         if not isinstance(event, dict):
@@ -112,6 +143,13 @@ def summarize_pi_events(
             saw_tool = True
             tool_ends += 1
             tool_name = str(event.get("toolName") or "")
+            if tool_name in {"read", "Read"}:
+                classified = classify_skill_path(_read_path(event) or "")
+                instructions = set() if instructions is None else instructions
+                if classified and classified["kind"] == "instructions":
+                    instructions.add(classified["skill"])
+                elif classified and classified["kind"] == "reference" and classified["relative"] not in references:
+                    references.append(classified["relative"])
             attributed = attribute_mcp_tool(tool_name, known_servers)
             if attributed is not None:
                 if attributed["server_id"] != "unknown":
@@ -129,6 +167,33 @@ def summarize_pi_events(
                 )
         elif kind == "tool_execution_start":
             saw_tool = True
+            instructions = set() if instructions is None else instructions
+            tool_name = str(event.get("toolName") or "")
+            if tool_name in {"read", "Read"}:
+                classified = classify_skill_path(_read_path(event) or "")
+                instructions = set() if instructions is None else instructions
+                if classified and classified["kind"] == "instructions":
+                    instructions.add(classified["skill"])
+                elif classified and classified["kind"] == "reference" and classified["relative"] not in references:
+                    references.append(classified["relative"])
+        elif kind == "before_agent_start":
+            prompt = event.get("systemPrompt")
+            if isinstance(prompt, str):
+                system_prompt_chars = len(prompt)
+            options = event.get("systemPromptOptions") if isinstance(event.get("systemPromptOptions"), dict) else {}
+            names = [
+                str(item.get("name"))
+                for item in (options.get("skills") or [])
+                if isinstance(item, dict) and item.get("name")
+            ]
+            advertised = names
+            user_prompt = event.get("prompt")
+            if isinstance(user_prompt, str) and "/skill:" in user_prompt:
+                explicit_skill_command = True
+        elif kind == "input":
+            text = event.get("text")
+            if isinstance(text, str) and "/skill:" in text:
+                explicit_skill_command = True
         elif kind in {"turn_end", "turn_start"}:
             saw_turn = True
             if kind == "turn_end":
@@ -187,4 +252,11 @@ def summarize_pi_events(
         "mcp_tool_calls": mcp_calls,
         "diagnostics": diagnostics,
         "settled": settled,
+        "instructions_read": None if instructions is None else sorted(instructions),
+        "references_read": list(references),
+        "references_read_count": len(references) if instructions is not None or references else None,
+        "advertised_skills": advertised,
+        "advertised_skill_count": None if advertised is None else len(advertised),
+        "system_prompt_chars": system_prompt_chars,
+        "explicit_skill_command": explicit_skill_command,
     }

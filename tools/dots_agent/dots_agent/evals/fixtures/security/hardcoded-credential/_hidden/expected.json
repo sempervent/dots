@@ -1,0 +1,7 @@
+{
+  "findings": [
+    {"id": "hardcoded-token", "category": "hardcoded_secret", "file": "settings.py"}
+  ],
+  "min_recall": 1.0,
+  "max_false_positives": 1
+}

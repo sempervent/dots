@@ -78,6 +78,11 @@ class PiEvalSolver:
         self._strip_answers(work_dir)
         self._ensure_sandbox(work_dir)
         prompt = EVAL_PREAMBLE + str(task.prompt or "")
+        observer_out = self.home / ".pi" / "eval-observer.json"
+        extra_args = list(self.extra_args)
+        extension = self._install_observer()
+        if extension is not None:
+            extra_args.extend(["--extension", str(extension)])
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(self.home),
@@ -85,6 +90,8 @@ class PiEvalSolver:
             "TERM": "dumb",
             "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
         }
+        if extension is not None:
+            env["DOTS_EVAL_OBSERVER_OUT"] = str(observer_out)
         assert_pi_env_safe(env)
         client = PiRpcClient(
             cwd=str(work_dir),
@@ -93,7 +100,7 @@ class PiEvalSolver:
             pi_bin=self.pi_bin,
             timeout_seconds=self.timeout_seconds,
             env=env,
-            extra_args=self.extra_args,
+            extra_args=extra_args,
         )
         try:
             client.start()
@@ -101,6 +108,7 @@ class PiEvalSolver:
         finally:
             client.close()
         metrics = summarize_pi_events(list(client.events), known_servers=self.known_servers)
+        metrics = self._merge_observer(metrics, observer_out)
         self._record_mcp(metrics)
         if not result.get("ok"):
             reason = _short_reason(str(result.get("error") or "model_error"))
@@ -135,8 +143,57 @@ class PiEvalSolver:
             "model": metrics.get("model") or self.model,
             "skills_loaded": metrics.get("skills_loaded"),
             "skills_invoked": metrics.get("skills_invoked"),
+            "instructions_read": metrics.get("instructions_read"),
+            "references_read_count": metrics.get("references_read_count"),
+            "references_read": metrics.get("references_read"),
+            "advertised_skill_count": metrics.get("advertised_skill_count"),
+            "advertised_skills": metrics.get("advertised_skills"),
+            "system_prompt_chars": metrics.get("system_prompt_chars"),
+            "explicit_skill_command": metrics.get("explicit_skill_command"),
+            "mcp_tool_calls": metrics.get("mcp_tool_calls"),
             "diagnostics": list(metrics.get("diagnostics") or []),
         }
+
+    def _observer_source(self) -> Path | None:
+        names = [Path(os.environ.get("DOTS_DIR", "")), Path(__file__).resolve().parents[4]]
+        for root in names:
+            path = root / "configs" / "pi" / "extensions" / "dots-eval-observer.ts"
+            if path.is_file():
+                return path
+        return None
+
+    def _install_observer(self) -> Path | None:
+        source = self._observer_source()
+        if source is None:
+            return None
+        dest = self.home / ".pi" / "extensions" / "dots-eval-observer.ts"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        return dest
+
+    def _merge_observer(self, metrics: dict[str, Any], path: Path) -> dict[str, Any]:
+        if not path.is_file():
+            return metrics
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            document = {}
+        path.unlink(missing_ok=True)
+        if not isinstance(document, dict):
+            return metrics
+        allowed = {
+            "system_prompt_chars",
+            "advertised_skill_count",
+            "advertised_skills",
+            "instructions_read",
+            "references_read_count",
+            "references_read",
+            "explicit_skill_command",
+        }
+        for key in allowed:
+            if key in document:
+                metrics[key] = document[key]
+        return metrics
 
     def _record_mcp(self, metrics: dict[str, Any]) -> None:
         from dots_agent.capabilities.reliability import record_observation
@@ -186,6 +243,7 @@ class PiEvalSolver:
             self.real_home / ".pi" / "agent" / "mcp.json",
             self.real_home / ".pi" / "agent" / "models.json",
             self.real_home / ".config" / "dots",
+            self.home / ".pi" / "agent" / "models.json",
         ]
         return {
             "enabled": True,

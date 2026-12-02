@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -325,6 +326,165 @@ def apply_update(name: str, candidate: Path, *, home: Path | None = None, root: 
     plan["applied"] = True
     plan["path"] = str(dest)
     return plan
+
+
+def skill_cache_root(home: Path | None = None) -> Path:
+    override = os.environ.get("DOTS_SKILL_CACHE", "").strip()
+    if override:
+        return Path(override)
+    return (home or Path.home()) / ".cache" / "dots" / "skill-sources"
+
+
+def _git(cwd: Path, args: list[str]) -> str:
+    result = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+    return result.stdout.strip()
+
+
+def checkout_reviewed(repo: str, ref: str, cache: Path) -> Path:
+    """One checkout per repository and reviewed ref. Existing installs are not touched."""
+    if not ref or ref in {"main", "master"}:
+        raise RuntimeError("reviewed ref is not pinned")
+    key = hashlib.sha256(f"{repo}@{ref}".encode()).hexdigest()[:20]
+    dest = cache / key
+    if dest.is_dir() and (dest / ".git").is_dir():
+        if _git(dest, ["rev-parse", "HEAD"]) == ref:
+            return dest
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    local = Path(repo)
+    if local.is_dir():
+        url = str(local.resolve())
+    elif "://" in repo or repo.startswith("git@"):
+        url = repo
+    else:
+        url = f"https://github.com/{repo}.git"
+    subprocess.run(["git", "clone", "--no-checkout", url, str(dest)], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "checkout", "--detach", ref], cwd=dest, check=True, capture_output=True, text=True)
+    if _git(dest, ["rev-parse", "HEAD"]) != ref:
+        raise RuntimeError("checkout does not match the reviewed ref")
+    return dest
+
+
+def locate_skill(checkout: Path, name: str) -> Path | None:
+    direct = checkout / name
+    if (direct / "SKILL.md").is_file():
+        return direct
+    for path in checkout.rglob("SKILL.md"):
+        if ".git" in path.parts or "_hidden" in path.parts:
+            continue
+        if path.parent.name == name:
+            return path.parent
+        fields, _errors = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+        if fields.get("name") == name:
+            return path.parent
+    return None
+
+
+def stage_reviewed(name: str, *, home: Path | None = None, root: Path | None = None) -> Path:
+    row = next((item for item in skill_rows(root) if item.get("name") == name), None)
+    if row is None:
+        raise ValueError(f"unknown skill: {name}")
+    src = source_for(row, root)
+    repo = str(src.get("repo") or row.get("source") or "")
+    ref = str(src.get("ref") or "")
+    checkout = checkout_reviewed(repo, ref, skill_cache_root(home))
+    found = locate_skill(checkout, name)
+    if found is None:
+        raise ValueError(f"skill path missing in reviewed source for {name}")
+    return found
+
+
+def desired_skill_names(*, home: Path | None = None, root: Path | None = None, profile: str | None = None) -> list[str]:
+    from dots_agent.capabilities.profile_state import load_profile_state
+
+    state = load_profile_state(root=root, home=home, profile=profile)
+    names = effective_skills(
+        pack_ids=set(state.get("pack_ids") or []),
+        include=list(state.get("skill_include") or []),
+        exclude=list(state.get("skill_exclude") or []),
+        root=root,
+    )
+    return sorted(names)
+
+
+def reconcile_status(
+    name: str,
+    *,
+    home: Path | None = None,
+    root: Path | None = None,
+    candidate: Path | None = None,
+) -> dict[str, Any]:
+    """Compare an installed skill with its reviewed source. Does not apply."""
+    row = next((item for item in skill_rows(root) if item.get("name") == name), {})
+    src = source_for(row, root) if row else {}
+    reviewed = str(src.get("ref") or "") or None
+    installed = installed_skill_dir(name, home)
+    recorded = (load_state(home).get("skills") or {}).get(name) or {}
+    recorded_ref = recorded.get("ref") or None
+    actual = content_hash(installed) if installed else None
+    candidate_hash = content_hash(candidate) if candidate and candidate.is_dir() else None
+    error = None
+    if installed is None:
+        status = "MISSING"
+    elif not recorded_ref:
+        status = "UNVERIFIED"
+    elif recorded.get("hash") and recorded.get("hash") != actual:
+        status = "DRIFTED"
+    elif reviewed and recorded_ref != reviewed:
+        status = "DRIFTED"
+    elif candidate_hash is not None and actual != candidate_hash:
+        status = "UPDATE_AVAILABLE"
+    elif candidate_hash is not None and actual == candidate_hash and recorded_ref == reviewed:
+        status = "CURRENT"
+    else:
+        status = "DRIFTED"
+    return {
+        "name": name,
+        "status": status,
+        "installed_ref": recorded_ref,
+        "reviewed_ref": reviewed,
+        "installed_hash": actual,
+        "candidate_hash": candidate_hash,
+        "error": error,
+        "applied": False,
+    }
+
+
+def reconcile_skills(
+    *,
+    home: Path | None = None,
+    root: Path | None = None,
+    profile: str | None = None,
+    apply: bool = False,
+    names: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Plan or apply reviewed sources for desired skills only."""
+    chosen = list(names) if names is not None else desired_skill_names(home=home, root=root, profile=profile)
+    reports: list[dict[str, Any]] = []
+    for name in chosen:
+        candidate = None
+        error = None
+        try:
+            candidate = stage_reviewed(name, home=home, root=root)
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+            error = str(exc).splitlines()[0] if str(exc) else "fetch failed"
+        report = reconcile_status(name, home=home, root=root, candidate=candidate)
+        report["error"] = error
+        if apply and report["status"] in {"UPDATE_AVAILABLE", "DRIFTED", "UNVERIFIED", "MISSING"} and candidate is not None:
+            before = installed_skill_dir(name, home)
+            result = apply_update(name, candidate, home=home, root=root)
+            report["applied"] = bool(result.get("applied"))
+            if not result.get("applied"):
+                report["error"] = result.get("reason") or "candidate failed validation or static review"
+                if before is not None and installed_skill_dir(name, home) is not None:
+                    report["preserved"] = True
+            else:
+                fresh = reconcile_status(name, home=home, root=root, candidate=candidate)
+                report["status"] = fresh["status"]
+                report["installed_ref"] = fresh["installed_ref"]
+                report["installed_hash"] = fresh["installed_hash"]
+        reports.append(report)
+    return reports
 
 
 def skills_for_groups(groups: set[str], root: Path | None = None) -> list[str]:

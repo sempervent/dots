@@ -110,9 +110,23 @@ path is resolved by `dots_component_brewfile` — see [Extending](extending.md).
 ./dots skills audit
 ./dots skills update NAME --plan
 ./dots skills update NAME --yes
+./dots skills update NAME --reviewed --plan
+./dots skills update NAME --reviewed --yes
+./dots skills reconcile
+./dots skills reconcile --yes
 ```
 
 `./scripts/update-skills.sh` remains a compatibility wrapper. Setup does not update installed skills.
+
+`--reviewed` checks out the pinned source ref into `~/.cache/dots/skill-sources`
+(or `DOTS_SKILL_CACHE`). One checkout is reused for every skill from that
+repo and ref. `--plan` shows the diff and does not replace the install.
+`--yes` applies only after validation and static review. A failed fetch,
+checkout, or review leaves the existing skill in place. `reconcile` reports
+`CURRENT`, `DRIFTED`, `UNVERIFIED`, `MISSING`, and `UPDATE_AVAILABLE` for
+desired skills. `reconcile --yes` updates those desired skills. It does not
+touch inactive installs. After a successful apply, state records
+`installed_ref` and the content hash of the bytes that were copied.
 
 Reviewed sources live in `[[skill_sources]]` with a pinned `ref`. Enabled remote
 skills must name one of those records. `magnus919/agent-skills` is pinned at

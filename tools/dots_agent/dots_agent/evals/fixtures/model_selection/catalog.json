@@ -1,0 +1,54 @@
+{
+  "models": [
+    {
+      "id": "fixture/basic-cheap",
+      "quality": "basic",
+      "context_length": 8192,
+      "supports_tools": false,
+      "supports_structured_output": false,
+      "expected_cost_usd": 0.001,
+      "pricing": {"prompt": "0.0000001", "completion": "0.0000001"},
+      "supported_parameters": []
+    },
+    {
+      "id": "fixture/tool-small",
+      "quality": "capable",
+      "context_length": 8192,
+      "supports_tools": true,
+      "supports_structured_output": false,
+      "expected_cost_usd": 0.002,
+      "pricing": {"prompt": "0.0000002", "completion": "0.0000002"},
+      "supported_parameters": ["tools"]
+    },
+    {
+      "id": "fixture/structured-cheap",
+      "quality": "capable",
+      "context_length": 16384,
+      "supports_tools": false,
+      "supports_structured_output": true,
+      "expected_cost_usd": 0.003,
+      "pricing": {"prompt": "0.0000003", "completion": "0.0000003"},
+      "supported_parameters": ["response_format"]
+    },
+    {
+      "id": "fixture/tool-64k",
+      "quality": "capable",
+      "context_length": 65536,
+      "supports_tools": true,
+      "supports_structured_output": true,
+      "expected_cost_usd": 0.02,
+      "pricing": {"prompt": "0.0000004", "completion": "0.0000004"},
+      "supported_parameters": ["tools", "response_format"]
+    },
+    {
+      "id": "fixture/frontier",
+      "quality": "frontier",
+      "context_length": 200000,
+      "supports_tools": true,
+      "supports_structured_output": true,
+      "expected_cost_usd": 0.5,
+      "pricing": {"prompt": "0.000002", "completion": "0.000002"},
+      "supported_parameters": ["tools", "response_format"]
+    }
+  ]
+}

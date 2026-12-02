@@ -65,7 +65,22 @@ def fetch_catalog(
     """Fetch account-filtered catalog when key present; else public list.
 
     Never sends task/source content — metadata only.
+    A catalog fixture is evaluation-only and skips the network.
     """
+    fixture = os.environ.get("DOTS_MODEL_SCOUT_CATALOG_FIXTURE", "").strip()
+    if fixture:
+        payload = json.loads(Path(fixture).read_text(encoding="utf-8"))
+        models = payload.get("models") if isinstance(payload, dict) else payload
+        if not isinstance(models, list):
+            models = []
+        return Catalog(
+            models=list(models),
+            source="fixture",
+            fetched_at=time.time(),
+            url="fixture",
+            age_seconds=0.0,
+            stale=False,
+        )
     path = cache_path(cache_dir)
     now = time.time()
     api_key = api_key if api_key is not None else os.environ.get("OPENROUTER_API_KEY")

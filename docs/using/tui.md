@@ -19,10 +19,14 @@ The tab between Profile Editor and Profiles reads `dots agent capabilities` for 
 Filters: Skills, MCP, Clients, All, Problems, Updates, Bundles, Recommended, Evidence.
 
 Run Local Evaluation shows the provider, model, task class, and pair count.
-It uses local compute and does not spend money. Developer Simulation is
-labeled separately and is not effectiveness evidence. Remote paid evaluation
-stays on the CLI, where a model, a budget, and confirmation are required.
-A recommendation does not enable, disable, or update a capability.
+It uses local compute and does not spend money. Calibrate previews a
+baseline-only probe. Developer Simulation is labeled separately and is not
+effectiveness evidence. Remote Evaluation asks for a model, a pair count, and
+a budget, then shows the same plan the CLI uses. Run paid evaluation is a
+second confirmation. Row activation does not start a paid run. A floor effect
+is shown as evidence that is not discriminating, not as a recommendation
+against the capability. A recommendation does not enable, disable, or update
+a capability.
 
 Enable and Disable stage a profile change. Preview shows the skill or MCP delta, client support, the resolved Node runtime, and a warning when a server can write remotely or to the filesystem. Save writes one profile mutation for the editing target. When that target is not the active profile, Save keeps the active profile pointer. Cancel drops the stage. The TUI does not start OAuth or create credentials.
 

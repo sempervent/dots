@@ -33,8 +33,11 @@ These words are not interchangeable:
 | HEALTHY | Declaration, transport, and required auth state check out. |
 | REVIEWED | Skill source has a pinned reviewed ref. |
 | UNREVIEWED | Known skill without a pinned ref. |
-| DRIFTED | Installed bytes no longer match the recorded hash. |
-| UPDATE_AVAILABLE | A candidate exists and has not been applied. |
+| DRIFTED | Recorded ref or hash does not match the reviewed tree. |
+| UNVERIFIED | Installed, but no ref was recorded. Bytes alone do not prove the ref. |
+| MISSING | Desired, and not installed. |
+| CURRENT | Installed ref and content hash match the reviewed tree. |
+| UPDATE_AVAILABLE | The reviewed tree differs and a plan can apply it. |
 | INVALID | Agent Skills structure failed validation. |
 
 Installed does not mean trusted. Listed in the public registry does not mean curated. Configured does not mean healthy.

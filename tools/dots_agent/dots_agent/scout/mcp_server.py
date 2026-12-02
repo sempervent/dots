@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -48,6 +49,12 @@ def find_model(
     """
     cfg = load_config()
     cat = _catalog()
+    capabilities_path = cfg.capabilities_path()
+    fixture_caps = os.environ.get("DOTS_MODEL_SCOUT_CAPABILITIES_FIXTURE", "").strip()
+    if os.environ.get("DOTS_MODEL_SCOUT_CATALOG_FIXTURE", "").strip() and fixture_caps:
+        from pathlib import Path
+
+        capabilities_path = Path(fixture_caps)
     from dots_agent.evals.storage import EvalStore
     from dots_agent.routing.evidence import load_empirical_evidence
 
@@ -77,7 +84,7 @@ def find_model(
     result = select_model(
         cat.models,
         req,
-        capabilities_path=cfg.capabilities_path(),
+        capabilities_path=capabilities_path,
         max_candidates=cfg.max_candidates,
         provider_sort=cfg.provider_sort,
         evidence_lookup=evidence_lookup,
