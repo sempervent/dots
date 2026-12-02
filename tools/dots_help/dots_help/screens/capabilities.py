@@ -163,6 +163,7 @@ class CapabilitiesPane(Vertical):
     DEFAULT_CSS = """
     #cap-summary { max-height: 16; }
     #cap-detail { height: 1fr; overflow-y: auto; }
+    #cap-remote-fields { height: 3; }
     """
 
     def __init__(self, **kwargs) -> None:
@@ -198,9 +199,10 @@ class CapabilitiesPane(Vertical):
             yield Button("Calibrate", id="cap-calibrate")
             yield Button("Remote Evaluation", id="cap-remote")
             yield Button("Run paid evaluation", id="cap-remote-confirm")
-        yield Input(placeholder="remote model", id="cap-remote-model")
-        yield Input(placeholder="pairs", id="cap-remote-pairs")
-        yield Input(placeholder="budget USD", id="cap-remote-budget")
+        with Horizontal(id="cap-remote-fields"):
+            yield Input(placeholder="remote model", id="cap-remote-model")
+            yield Input(placeholder="pairs", id="cap-remote-pairs")
+            yield Input(placeholder="budget USD", id="cap-remote-budget")
         yield Static("Loading capability registry…", id="cap-summary")
         yield Static("", id="cap-detail")
 

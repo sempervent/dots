@@ -1156,7 +1156,7 @@ def test_agent_capabilities_tab_stages_without_writing(isolated_env):
             await pilot.pause()
             cancelled = str(app.query_one("#cap-detail").render())
             assert "Run Local Evaluation" not in cancelled
-            await pilot.click("#cap-eval")
+            app.query_one("#cap-eval").press()
             await pilot.pause()
             app.query_one("#cap-eval-confirm").press()
             await pilot.pause()
