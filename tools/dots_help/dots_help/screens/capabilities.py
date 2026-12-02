@@ -27,6 +27,7 @@ def evaluation_preview(
     mode: str = "local",
     provider: str = "local",
     model: str = "configured local model",
+    budget: float | None = None,
 ) -> str:
     if mode == "simulation":
         return "\n".join(
@@ -43,10 +44,16 @@ def evaluation_preview(
     if mode == "remote":
         return "\n".join(
             [
-                "Remote paid evaluation is CLI-only",
+                "Remote Evaluation",
                 f"Capability {capability}",
-                "Pass --remote --model --budget and confirm with --yes.",
-                "This view will not start a paid run.",
+                f"Task class {task_class}",
+                f"Model {model}",
+                f"Pairs {runs}",
+                f"Maximum attempts {runs * 2}",
+                f"Maximum budget {budget if budget is not None else 'required'}",
+                "Remote provider/gateway litellm",
+                "This preview does not start a paid run.",
+                "Confirm with Run paid evaluation.",
             ]
         )
     return "\n".join(
@@ -114,6 +121,27 @@ def _evidence_lines(inventory: dict) -> list[str]:
                 f"  {task_class}  {state}  pairs {stats.get('valid_pairs')}  "
                 f"delta {stats.get('success_delta')}"
             )
+            models = stats.get("models") or []
+            model_label = ", ".join(models) if isinstance(models, list) else str(models or "unknown")
+            lines.append(f"  model {model_label or 'unknown'}")
+            lines.append(f"  sensitivity {stats.get('sensitivity') or 'unknown'}")
+            if stats.get("exercise_rate") is not None:
+                lines.append(
+                    f"  instructions or tools {stats.get('treatment_exercised')}/{stats.get('treatment_exercise_known')} treatment arms"
+                )
+            if stats.get("sensitivity") == "FLOOR_EFFECT":
+                lines.extend(
+                    [
+                        "  Evidence is not discriminating.",
+                        "  Both baseline and treatment rarely succeeded.",
+                        "  Try:",
+                        "    - a stronger local model",
+                        "    - calibration",
+                        "    - a different task suite",
+                    ]
+                )
+            elif stats.get("sensitivity") == "CEILING_EFFECT":
+                lines.append("  Both arms almost always succeed, so this suite cannot show a capability effect.")
         reliability = row.get("reliability") or {}
         if reliability:
             lines.append(f"  reliability {reliability.get('status')}  level {reliability.get('observation_level')}")
@@ -167,6 +195,12 @@ class CapabilitiesPane(Vertical):
         with Horizontal(id="cap-eval-actions"):
             yield Button("Run Local Evaluation", id="cap-eval")
             yield Button("Confirm local", id="cap-eval-confirm")
+            yield Button("Calibrate", id="cap-calibrate")
+            yield Button("Remote Evaluation", id="cap-remote")
+            yield Button("Run paid evaluation", id="cap-remote-confirm")
+        yield Input(placeholder="remote model", id="cap-remote-model")
+        yield Input(placeholder="pairs", id="cap-remote-pairs")
+        yield Input(placeholder="budget USD", id="cap-remote-budget")
         yield Static("Loading capability registry…", id="cap-summary")
         yield Static("", id="cap-detail")
 
@@ -222,8 +256,81 @@ class CapabilitiesPane(Vertical):
             if self.preview.startswith("Run Local Evaluation"):
                 self.preview = self.preview + "\n\nConfirmed local evaluation. No profile was changed. No remote call was made."
             self._paint()
+        elif button == "cap-calibrate":
+            kind, ident = self._selected()
+            capability = f"{kind}:{ident}" if ident else "skill:systematic-debugging"
+            self.preview = "\n".join(
+                [
+                    "Calibrate",
+                    f"Capability {capability}",
+                    "Baseline tasks only. This does not create capability-effect evidence.",
+                    "No profile was changed.",
+                ]
+            )
+            self._paint()
+        elif button == "cap-remote":
+            self.preview = self._remote_preview()
+            self._paint()
+        elif button == "cap-remote-confirm":
+            if self.preview.startswith("Remote Evaluation"):
+                plan = self._remote_plan()
+                if not plan.get("ok"):
+                    reason = plan.get("reason") or "could not create scoped LiteLLM credential."
+                    if "credential" in str(reason).lower() or plan.get("status") == "REMOTE_CREDENTIAL_UNAVAILABLE":
+                        self.preview = "Remote evaluation unavailable:\ncould not create scoped LiteLLM credential."
+                    else:
+                        self.preview = f"Remote evaluation refused.\n{reason}\nNo paid call was made."
+                else:
+                    self.preview = self.preview + "\n\nRun paid evaluation confirmed.\nNo profile was changed."
+            self._paint()
         elif button == "cap-save":
             self._save()
+
+    def _remote_fields(self) -> tuple[str, str, int | None, float | None]:
+        kind, ident = self._selected()
+        capability = f"{kind}:{ident}" if ident else "skill:systematic-debugging"
+        model = self.query_one("#cap-remote-model", Input).value.strip()
+        pairs_raw = self.query_one("#cap-remote-pairs", Input).value.strip()
+        budget_raw = self.query_one("#cap-remote-budget", Input).value.strip()
+        try:
+            pairs = int(pairs_raw)
+        except ValueError:
+            pairs = None
+        try:
+            budget = float(budget_raw)
+        except ValueError:
+            budget = None
+        return capability, model, pairs, budget
+
+    def _remote_plan(self) -> dict:
+        capability, model, pairs, budget = self._remote_fields()
+        if not model or pairs is None or budget is None:
+            return {"ok": False, "status": "REFUSED", "reason": "remote evaluation requires model, pairs, and budget"}
+        try:
+            from dots_agent.capabilities.experiments import plan_remote_evaluation
+
+            return plan_remote_evaluation(capability, model=model, runs=pairs, budget=budget)
+        except Exception as exc:  # noqa: BLE001 — preview must not start a paid run
+            return {"ok": False, "status": "REFUSED", "reason": str(exc)}
+
+    def _remote_preview(self) -> str:
+        plan = self._remote_plan()
+        if not plan.get("task_class"):
+            return "\n".join(
+                [
+                    "Remote Evaluation",
+                    str(plan.get("reason") or "remote plan unavailable"),
+                    "This preview does not start a paid run.",
+                ]
+            )
+        return evaluation_preview(
+            str(plan.get("capability") or ""),
+            task_class=str(plan.get("task_class") or ""),
+            runs=int(plan.get("pairs") or 0),
+            mode="remote",
+            model=str(plan.get("model") or "required"),
+            budget=plan.get("maximum_budget"),
+        )
 
     def _selected(self) -> tuple[str, str]:
         raw = self.query_one("#cap-id", Input).value.strip()
