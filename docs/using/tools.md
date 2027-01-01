@@ -104,6 +104,7 @@ Authoritative inventories live in the generated references:
 | smartctl | Storage health CLI | `hardware` / smartmontools | darwin, linux | https://www.smartmontools.org |
 | fio | Storage benchmarking | `hardware` group | darwin, linux | https://fio.readthedocs.io |
 | picocom | Serial terminal | `hardware` group | darwin, linux | https://github.com/npat-efault/picocom |
+| sqlite3 | SQLite CLI; DOTS manages presentation-only `~/.sqliterc` | OS / workstation baseline | darwin, linux | https://sqlite.org |
 | duckdb | In-process analytical SQL CLI | `data` group | darwin, linux | https://duckdb.org |
 | qsv | CSV toolkit | `data` group | darwin (+ partial linux) | https://github.com/jqnatividad/qsv |
 | miller | Name-indexed CSV/TSV/JSON CLI | `data` group | darwin, linux | https://miller.readthedocs.io |

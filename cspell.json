@@ -181,6 +181,7 @@
     "netrc",
     "nextest",
     "nmap",
+    "noinit",
     "noninteractive",
     "numbrane",
     "nvim",

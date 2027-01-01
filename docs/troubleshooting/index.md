@@ -38,6 +38,17 @@ Backup of unmanaged collisions failed → apply **aborts** by design.
 
 See [Backup](../concepts/backup.md).
 
+## sqlite3 errors on an existing database
+
+| Symptom | Checks |
+|---------|--------|
+| `disk I/O error` while opening a WAL database read-only | Confirm `~/.sqliterc` is the DOTS presentation file (`syms/sqliterc`) and contains no `PRAGMA journal_mode` line |
+| Unexpected journal, lock, or cache behavior in `sqlite3` | Application `PRAGMA` settings and one-off `sqlite3 -cmd` sessions own performance tuning; see [Data tooling](../using/data-tooling.md) |
+
+```bash
+sqlite3 -noinit -readonly app.db "SELECT 1;"
+```
+
 ## Neovim exits or doctor fails
 
 | Symptom | Checks |

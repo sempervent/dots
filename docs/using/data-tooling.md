@@ -27,6 +27,28 @@ pgcli "postgresql://user@localhost/dbname"
 pg_activity -U user -d dbname
 ```
 
+## SQLite CLI defaults
+
+DOTS links `syms/sqliterc` to `~/.sqliterc`. The `sqlite3` shell reads that
+file at startup for interactive and batch sessions.
+
+The managed file keeps presentation defaults only: headers, column layout,
+`NULL` display, and the query timer off. SQLite therefore keeps its own
+durability, journal mode, locking mode, and cache size when it opens a
+database, including an existing file opened read-only.
+
+Performance tuning belongs to individual applications or to a session you
+start explicitly. Set `PRAGMA` values in application code, or pass them to
+one `sqlite3` invocation:
+
+```bash
+sqlite3 -cmd "PRAGMA journal_mode=WAL;" app.db
+sqlite3 -noinit app.db
+```
+
+`-noinit` skips `~/.sqliterc` for that process. Setup and `./dots check`
+never open user SQLite databases.
+
 ## Analytical / tabular
 
 | Binary | Package id | Notes |
