@@ -44,10 +44,13 @@ one `sqlite3` invocation:
 ```bash
 sqlite3 -cmd "PRAGMA journal_mode=WAL;" app.db
 sqlite3 -noinit app.db
+# Older sqlite3 builds without -noinit:
+sqlite3 -init /dev/null app.db
 ```
 
-`-noinit` skips `~/.sqliterc` for that process. Setup and `./dots check`
-never open user SQLite databases.
+`-noinit` skips `~/.sqliterc` for that process. Builds that lack `-noinit`
+can pass an empty `-init` file instead. Setup and `./dots check` never open
+user SQLite databases.
 
 ## Analytical / tabular
 

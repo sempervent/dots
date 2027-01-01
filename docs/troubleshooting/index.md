@@ -60,6 +60,8 @@ See [Python](../using/python.md) and [PURITAS migration](../migration/puritas.md
 
 ```bash
 sqlite3 -noinit -readonly app.db "SELECT 1;"
+# Older sqlite3 builds without -noinit:
+sqlite3 -init /dev/null -readonly app.db "SELECT 1;"
 ```
 
 ## Neovim exits or doctor fails

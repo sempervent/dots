@@ -86,6 +86,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
+EMPTY_INIT="${TMP}/empty.sqliterc"
+: >"${EMPTY_INIT}"
+
+# SQLite 3.46+ supports -noinit. Older distro builds skip ~/.sqliterc with
+# an empty -init file instead.
+sqlite_without_rc() {
+	local help
+	help="$(sqlite3 -help 2>&1 || true)"
+	if printf '%s\n' "${help}" | grep -q -- '-noinit'; then
+		sqlite3 -noinit "$@"
+	else
+		sqlite3 -init "${EMPTY_INIT}" "$@"
+	fi
+}
+
 DB="${TMP}/writable.db"
 RO_DB="${TMP}/readonly.db"
 WAL_DB="${TMP}/wal.db"
@@ -144,7 +159,7 @@ ok "WAL sidecar files present for read-only open"
 
 pragma_query='PRAGMA synchronous; PRAGMA journal_mode; PRAGMA locking_mode; PRAGMA cache_size;'
 
-baseline="$(sqlite3 -noinit -batch -noheader -list "${DB}" "${pragma_query}")"
+baseline="$(sqlite_without_rc -batch -noheader -list "${DB}" "${pragma_query}")"
 with_rc="$(sqlite3 -init "${RC}" -batch -noheader -list "${DB}" "${pragma_query}")"
 if [[ ${baseline} == "${with_rc}" ]]; then
 	ok "writable session keeps SQLite durability, journal, lock, and cache defaults"
@@ -185,7 +200,7 @@ else
 fi
 
 ro_pragmas="$(sqlite3 -init "${RC}" -batch -noheader -list -readonly "${RO_DB}" "${pragma_query}")"
-ro_base="$(sqlite3 -noinit -batch -noheader -list -readonly "${RO_DB}" "${pragma_query}")"
+ro_base="$(sqlite_without_rc -batch -noheader -list -readonly "${RO_DB}" "${pragma_query}")"
 if [[ ${ro_pragmas} == "${ro_base}" ]]; then
 	ok "read-only session keeps SQLite defaults"
 else
