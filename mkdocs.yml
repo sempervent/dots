@@ -130,7 +130,9 @@ nav:
       - Documentation: maintainers/documentation.md
       - Skill (maintainer): maintainers/skill.md
       - AI server recon: maintainers/ai-server-recon.md
-  - Troubleshooting: troubleshooting/index.md
+  - Troubleshooting:
+      - Overview: troubleshooting/index.md
+      - Recover broken shell: troubleshooting/recover-broken-shell.md
   - Migration Notes:
       - mise: migration/mise.md
       - OrbStack: migration/orbstack.md

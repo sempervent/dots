@@ -3,6 +3,8 @@
 Symptom-driven. Prefer read-only diagnosis (`--show`, `--dry-run`, `./dots status`,
 `./dots check`) before mutating.
 
+**Shell won’t start or prompt/completion broke?** → [Recover broken shell](recover-broken-shell.md)
+
 ## Bootstrap / setup fails immediately
 
 | Symptom | Checks |
