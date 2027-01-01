@@ -11,15 +11,27 @@ search:
 
 # Recover a broken shell or prompt
 
-Use this when a terminal **won’t start**, **exits immediately**, **`sudo` fails**, or **completion/tab broke** after linking DOTS shell config. Work in a **clean disposable user** or VM when possible; on your daily machine, keep a **Terminal › Settings › Shells** fallback that launches `/bin/sh` or `bash --noprofile --norc`.
+Use this when a terminal **won’t start**, **exits immediately**, **`sudo` fails**, or **completion/tab broke** after linking DOTS shell config. Work in a **clean disposable user** or VM when possible. On your daily machine, keep a fallback that launches `/bin/sh` or `bash --noprofile --norc` so a broken rc file cannot lock you out.
+
+The DOTS CLI is **`./dots` from the clone** (usually `~/dots`). It is not installed as a `dots` command on `PATH`.
 
 ## Before you change anything
 
+From a working shell, or from `sh`:
+
 ```bash
-# Read-only (from a working shell or sh)
+# Read-only diagnosis
+cd ~/dots && ./dots --help
 cd ~/dots && ./dots status
 cd ~/dots && ./dots check
-./dots backup --name pre-recovery-$(date +%Y%m%d)
+cd ~/dots && ./dots backups
+```
+
+Then take a named snapshot **before** restoring or re-linking:
+
+```bash
+cd ~/dots
+./dots backup --name "pre-recovery-$(date +%Y%m%d)"
 ./dots backups
 ```
 
@@ -29,16 +41,19 @@ DOTS apply **aborts** if it cannot back up unmanaged collisions — that is inte
 
 | Symptom | First checks | Safe next step |
 |---------|--------------|----------------|
-| Window flashes and closes | Syntax error in rc file | Start `sh`, then `zsh -xv` or `bash -xv` to see failing line |
-| `command not found: dots` | PATH not wired | `source ~/dots/shell/path.sh` (see [CLI](../reference/cli.md)) from `sh` |
-| `sudo: command not found` or broken `sudo` | Minimal PATH | Use root-capable console; restore `/usr/bin` on PATH before editing rc |
-| Prompt/theme errors (starship, p10k) | Optional component | Temporarily comment theme hook in linked rc; re-run `./dots check` |
+| Window flashes and closes | Syntax error in rc file | Start `sh`, then `zsh -xv` or `bash -xv` to see the failing line |
+| `command not found: dots` | Expected: the CLI is `./dots` | `cd ~/dots && ./dots --help` (see [CLI](../reference/cli.md)) |
+| `dots-help` missing after setup | `~/.local/bin` not on `PATH` | From `sh`: `. "${HOME}/dots/shell/paths.sh"` then open a new terminal |
+| `sudo: command not found` or broken `sudo` | Minimal `PATH` | Use a root-capable console; restore `/usr/bin:/bin:/usr/sbin:/sbin` on `PATH` before editing rc |
+| Prompt errors (Starship) | Prompt config is `~/.config/starship.toml` | Start a no-rc shell; run `./dots check`; restore a snapshot if the prompt file is corrupt |
 | Completions missing | compinit / bash-completion | `./dots completion status` · `./dots shell status` |
-| Wrong profile packages | Profile mismatch | `./bootstrap.sh --profile <name> --show` then `./dots setup --dry-run` |
+| Wrong profile packages | Profile mismatch | `./bootstrap.sh --profile <name> --show` then `./setup.sh --dry-run` |
+
+`shell/paths.sh` rebuilds Homebrew and `~/.local/bin` on `PATH`. It does **not** create a `dots` executable.
 
 ## Minimal recovery shell
 
-From **macOS Terminal** or **Linux VT**, open a login that skips your profile:
+From **macOS Terminal** or a **Linux VT**, start a shell that skips your profile:
 
 ```bash
 /bin/sh
@@ -46,21 +61,34 @@ From **macOS Terminal** or **Linux VT**, open a login that skips your profile:
 bash --noprofile --norc
 ```
 
-Restore linkage only after preview:
+Preview before mutating:
 
 ```bash
 cd ~/dots
-./dots setup --dry-run
-./dots setup    # when the diff looks right
+./bootstrap.sh --profile current --show
+./setup.sh --dry-run
+```
+
+Re-link only after the preview looks right:
+
+```bash
+cd ~/dots
+./setup.sh
 ```
 
 Open a **new** terminal; do not trust a broken session.
 
+`./dots setup --dry-run` is interactive when a profile is already recorded. Prefer `./setup.sh --dry-run` or `./bootstrap.sh --profile current --show` from a recovery shell.
+
 ## When rc files are corrupt
 
 1. List recoverable snapshots: `./dots backups`
-2. Inspect what DOTS manages: [generated links](../reference/generated/links.md) ↔ `configs/links.toml`
-3. Move aside the broken symlink target only if you understand the blast radius; prefer restoring from a named `./dots backup` snapshot instead of deleting.
+2. Inspect what DOTS manages: [generated links](../reference/generated/links.md) and `configs/links.toml`
+3. Preview a restore: `./dots restore <snapshot-id> --dry-run`
+4. Restore only after the preview looks right: `./dots restore <snapshot-id>`
+5. Move aside a broken symlink target only if you understand the blast radius; prefer restoring from a named snapshot instead of deleting
+
+Restore creates a safety snapshot first. See [Backup](../concepts/backup.md).
 
 ## Agent / automation paths
 
@@ -69,9 +97,10 @@ Human recovery belongs here. Autonomous agent ladders and replay are documented 
 ## Verify recovery
 
 ```bash
+cd ~/dots
 ./dots check
 ./dots shell status
 ./dots completion status
 ```
 
-If checks pass and a new shell behaves normally, recovery is complete. If not, capture `./dots status` and `./dots check` output (no secrets) in an issue.
+If checks pass and a new shell behaves normally, recovery is complete. If not, capture `./dots status` and `./dots check` output for an issue **after redacting** home-directory paths, usernames, hostnames, and custom profile file locations. Those commands print local machine state.
