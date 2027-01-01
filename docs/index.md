@@ -25,6 +25,7 @@ Live docs: [https://sempervent.github.io/dots/](https://sempervent.github.io/dot
 | Fuzzy Tab / Ctrl-R / Ctrl-T | [Fuzzy completion](using/fuzzy-completion.md) |
 | Interactive help / man pages / cheat sheet | [dots-help](using/dots-help.md) |
 | Shell bindings / completion diagnostics | `dots shell status` · `dots completion status` |
+| Recover broken shell / prompt / sudo | [Recover broken shell](troubleshooting/recover-broken-shell.md) |
 | Fix something that broke | [Troubleshooting](troubleshooting/index.md) |
 | Extend the repo safely | [Extending](using/extending.md) |
 | CLI flags (generated) | [CLI reference](reference/cli.md) |
