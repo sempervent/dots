@@ -5,6 +5,13 @@
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 
+-- One modern config. Older distro Neovim must not execute vim.lsp.config.
+if vim.fn.has("nvim-0.12") ~= 1 then
+  local msg = "DOTS Neovim requires >= 0.12.0. Installed builds below that floor are not supported. Run: dots nvim doctor"
+  vim.api.nvim_echo({ { msg, "ErrorMsg" } }, true, {})
+  return
+end
+
 require("config.options")
 require("config.keymaps")
 require("config.autocmds")

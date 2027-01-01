@@ -24,6 +24,7 @@ Terminal multiplexer (Brewfile.herdr)
 - **category:** multiplexer
 - **platforms:** darwin, linux
 - **brewfile:** `brew/Brewfile.herdr`
+- **helper:** `helpers/bootstrap_prereqs.sh`
 - **formulae:** `herdr`
 - **activate:** `./dots setup --with herdr`
 
@@ -80,7 +81,7 @@ Curated engineering skill pack (includes Archify)
 - **category:** skills
 - **platforms:** darwin, linux
 - **brewfile:** `brew/Brewfile.archify`
-- **skills:** `skill-security-review`, `systematic-debugging`, `verification-methodology`, `implementation-planning`, `spec-driven-development`, `software-architecture`, `software-architecture-analysis`, `secure-software-engineering`, `technical-documentation`, `adr-authoring`, `cli-builder`, `docker-compose`, `kubernetes`, `terraform`, `release-engineering`, `playwright`, `archify`
+- **skills:** `skill-security-review`, `systematic-debugging`, `verification-methodology`, `implementation-planning`, `spec-driven-development`, `software-architecture`, `software-architecture-analysis`, `secure-software-engineering`, `technical-documentation`, `adr-authoring`, `cli-builder`, `docker-compose`, `kubernetes`, `terraform`, `release-engineering`, `playwright`, `archify`, `security-audit`, `agents-md`, `code-simplifier`, `skill-authoring`
 - **pack:** Engineering pack (reproducible, security-reviewed)
 - **activate:** `./dots setup --with skills`
 
@@ -92,9 +93,22 @@ Curated AI/agent engineering skill pack
 - **category:** skills
 - **platforms:** darwin, linux
 - **brewfile:** `brew/Brewfile.archify`
-- **skills:** `skill-security-review`, `agent-evals-and-observability`, `agent-production-operations`, `litellm`, `ml-engineering`, `workflow-architect`, `capacity-and-cost-engineering`, `privacy-engineering`, `product-analytics-and-measurement`, `telemetry`
+- **skills:** `skill-security-review`, `agent-evals-and-observability`, `agent-production-operations`, `litellm`, `ml-engineering`, `workflow-architect`, `capacity-and-cost-engineering`, `privacy-engineering`, `product-analytics-and-measurement`, `telemetry`, `hf-cli`
 - **pack:** AI/agent engineering pack for operating and evaluating the harness
 - **activate:** `./dots setup --with ai-skills`
+
+### `frontend-skills`
+
+Optional frontend design skill. Not selected by the ai supergroup or headless profiles.
+
+- **label:** Frontend skills
+- **category:** skills
+- **platforms:** darwin, linux
+- **brewfile:** `brew/Brewfile.archify`
+- **omit_from_all:** yes
+- **skills:** `frontend-design`
+- **pack:** Optional frontend design and review skills. Not part of the ai supergroup.
+- **activate:** `./dots setup --with frontend-skills`
 
 ### `drawthings`
 
@@ -175,16 +189,28 @@ Homebrew TeX Live (CLI)
 
 ### `mactools`
 
-Optional macOS workstation layer (Vorssaint, f.lux, automation/audio/CLI; Brewfile.mactools)
+Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools)
 
 - **label:** macOS tools
 - **category:** workstation
 - **platforms:** darwin
 - **brewfile:** `brew/Brewfile.mactools`
 - **omit_from_all:** yes
-- **formulae:** `mise`, `yazi`, `watchexec`, `hyperfine`, `mprocs`, `xh`, `dust`, `duf`, `diskbloom`
-- **casks:** `vorssaint`, `flux-app`, `raycast`, `keyboard-maestro`, `hazel`, `rectangle`, `little-snitch`, `hookmark`, `devonthink`, `ghostty`, `zed`, `loopback`, `audio-hijack`, `blackhole-2ch`, `vcv-rack`, `obs`, `touchdesigner`, `processing`, `sonic-pi`, `supercollider`, `qgis`, `grandperspective`, `midi-monitor`, `secretive`, `bruno`, `proxyman`, `localsend`, `tableplus`
+- **formulae:** `diskbloom`
+- **casks:** `vorssaint`, `flux-app`, `raycast`, `keyboard-maestro`, `hazel`, `rectangle`, `little-snitch`, `hookmark`, `devonthink`, `ghostty`, `zed`, `loopback`, `audio-hijack`, `blackhole-2ch`, `vcv-rack`, `obs`, `touchdesigner`, `processing`, `sonic-pi`, `supercollider`, `hammerspoon`, `swiftbar`, `betterdisplay`, `pearcleaner`, `keka`, `iina`, `qgis`, `grandperspective`, `midi-monitor`, `secretive`, `bruno`, `proxyman`, `localsend`, `tableplus`
 - **activate:** `./dots setup --with mactools`
+
+### `karabiner-elements`
+
+Optional keyboard remapper (install-only; no mappings, no TCC/system-extension approval)
+
+- **label:** Karabiner-Elements
+- **category:** workstation
+- **platforms:** darwin
+- **brewfile:** `brew/Brewfile.karabiner-elements`
+- **omit_from_all:** yes
+- **casks:** `karabiner-elements`
+- **activate:** `./dots setup --with karabiner-elements`
 
 ### `orbstack`
 
@@ -207,6 +233,8 @@ Optional professional NLE via Mac App Store (mas; install-only; never launch, sc
 - **platforms:** darwin
 - **brewfile:** `brew/Brewfile.davinci-resolve`
 - **omit_from_all:** yes
+- **helper:** `helpers/davinci_resolve.sh`
+- **helper_packages:** `davinci-resolve`
 - **formulae:** `mas`
 - **activate:** `./dots setup --with davinci-resolve`
 
@@ -265,6 +293,8 @@ Programmable coding-agent runtime for DOTS local-first agent orchestration (npm;
 - **category:** ai_client
 - **platforms:** darwin, linux
 - **brewfile:** `brew/Brewfile.pi`
+- **helper:** `helpers/pi.sh`
+- **helper_packages:** `@earendil-works/pi-coding-agent`
 - **activate:** `./dots setup --with pi`
 
 ### `litellm`
@@ -285,6 +315,8 @@ Filesystem/network policy and OS-level command sandbox for DOTS agents (provider
 - **category:** agent_security
 - **platforms:** darwin, linux
 - **brewfile:** `brew/Brewfile.agent-sandbox`
+- **helper:** `helpers/agent_sandbox.sh`
+- **helper_packages:** `pi-sandbox`
 - **formulae:** `ripgrep`
 - **activate:** `./dots setup --with agent-sandbox`
 
@@ -296,6 +328,8 @@ Persistent multi-agent orchestration for Pi, Codex and other coding runtimes (np
 - **category:** agent_orchestration
 - **platforms:** darwin, linux
 - **brewfile:** `brew/Brewfile.openrig`
+- **helper:** `helpers/openrig.sh`
+- **helper_packages:** `@openrig/cli`
 - **formulae:** `fnm`, `tmux`
 - **activate:** `./dots setup --with openrig`
 

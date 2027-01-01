@@ -1,0 +1,20 @@
+# Curated capability bundles are relationships only.
+# Skill and MCP definitions stay in their own registries.
+# v1.15 does not nest bundles and does not install from arbitrary URLs.
+# Relationships only. Constituents stay in the skill registry.
+version = 1
+
+[[bundles]]
+id = "engineering-discipline"
+kind = "skill_bundle"
+source = "magnus919/agent-skills"
+reviewed_ref = "88e8841c278b24a3070773c76ea4d591b5e034ed"
+skills = [
+  "skill:systematic-debugging",
+  "skill:verification-methodology",
+  "skill:implementation-planning",
+  "skill:spec-driven-development",
+]
+mcp = []
+commands = []
+hooks = []

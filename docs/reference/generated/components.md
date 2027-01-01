@@ -17,6 +17,7 @@ Authoritative registry: `configs/components.toml`.
 | archify | Archify | skills | darwin, linux | brew/Brewfile.archify | yes | Archify skill only (also included in --with skills) |
 | skills | Engineering skills | skills | darwin, linux | brew/Brewfile.archify | no | Curated engineering skill pack (includes Archify) |
 | ai-skills | AI skills | skills | darwin, linux | brew/Brewfile.archify | no | Curated AI/agent engineering skill pack |
+| frontend-skills | Frontend skills | skills | darwin, linux | brew/Brewfile.archify | yes | Optional frontend design skill. Not selected by the ai supergroup or headless profiles. |
 | drawthings | Draw Things | image_ai | darwin, linux | brew/Brewfile.drawthings | no | Draw Things CLI + MCP bridge + img (GUI/models are macOS-oriented) |
 | opencode | OpenCode | ai_client | darwin, linux | brew/Brewfile.opencode | no | Local/general coding adapter |
 | codex | Codex | ai_client | darwin | brew/Brewfile.codex | no | Frontier coding via Homebrew cask Codex |
@@ -24,7 +25,8 @@ Authoritative registry: `configs/components.toml`.
 | fluidvoice | FluidVoice | voice_ai | darwin | brew/Brewfile.fluidvoice | no | Local voice-to-text dictation app with optional AI enhancement |
 | images | Images toolkit | media | darwin, linux | brew/Brewfile.images | no | Deterministic image toolkit (Magick, etc.) |
 | tex | TeX | docs | darwin, linux | brew/Brewfile.tex | no | Homebrew TeX Live (CLI) |
-| mactools | macOS tools | workstation | darwin | brew/Brewfile.mactools | yes | Optional macOS workstation layer (Vorssaint, f.lux, automation/audio/CLI; Brewfile.mactools) |
+| mactools | macOS tools | workstation | darwin | brew/Brewfile.mactools | yes | Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools) |
+| karabiner-elements | Karabiner-Elements | workstation | darwin | brew/Brewfile.karabiner-elements | yes | Optional keyboard remapper (install-only; no mappings, no TCC/system-extension approval) |
 | orbstack | OrbStack | containers | darwin | brew/Brewfile.orbstack | yes | Optional Darwin Docker-compatible runtime (install-only; never auto-start or remove Docker Desktop) |
 | davinci-resolve | DaVinci Resolve | media | darwin | brew/Brewfile.davinci-resolve | yes | Optional professional NLE via Mac App Store (mas; install-only; never launch, scan media, or require App Store auth globally) |
 | mitmproxy | mitmproxy | network | darwin | brew/Brewfile.mitmproxy | yes | Opt-in HTTP interception CLIs (install-only; never start proxy, trust CA, or change system proxy) |

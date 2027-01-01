@@ -168,6 +168,30 @@ PY
 			)
 		fi
 	fi
+	# Declarative logical ids in groups.toml (includes platform-unsupported capabilities like tflint) + helper packages
+	local grp_reg="${DOTS_GROUPS_REGISTRY:-${DIR}/configs/packages/groups.toml}"
+	if [[ -f ${grp_reg} ]] && declare -F dots_toml_query >/dev/null 2>&1; then
+		local _gname _gpkg
+		while IFS=$'\t' read -r _gpkg _gname; do
+			[[ -z ${_gpkg} || -z ${_gname} ]] && continue
+			DOTS_PKG_OWNERSHIP_INDEX="${DOTS_PKG_OWNERSHIP_INDEX}${_gpkg}"$'\t'"${_gname}"$'\n'
+		done < <(
+			dots_toml_query "${grp_reg}" <<'PY'
+for g in data.get("groups") or []:
+    gname = str(g.get("name") or "").strip()
+    if not gname:
+        continue
+    for cls in ("required", "optional", "tools", "brew_companions"):
+        for t in g.get(cls) or []:
+            tok = str(t).strip()
+            if tok:
+                print("%s\tgroup:%s" % (tok.split("/")[-1], gname))
+for pid, hp in (data.get("helper_packages") or {}).items():
+    if isinstance(hp, dict) and str(hp.get("owner") or "").strip():
+        print("%s\t%s" % (str(pid).strip(), str(hp["owner"]).strip()))
+PY
+		)
+	fi
 	DOTS_PKG_OWNERSHIP_BUILT=1
 }
 
@@ -278,9 +302,168 @@ dots_pkg_activate_hint() {
 
 # Populate DOTS_DESIRED_FORMULAE[] and DOTS_DESIRED_CASKS[] (unique).
 # Uses DOTS_RESOLVED_GROUPS (or resolves defaults) + DOTS_WITH_COMPONENTS.
+# Profile context (PROFILE_PKG_INCLUDE / EXCLUDE) must already be loaded by the caller.
+# DOTS_DESIRED_META is newline records: name<TAB>owner<TAB>desired_via (Bash 3.2 safe).
+
+dots_desired_meta_reset() {
+	DOTS_DESIRED_META=""
+}
+
+dots_desired_meta_get() {
+	local want="$1" line name rest
+	[[ -n ${DOTS_DESIRED_META:-} ]] || return 1
+	while IFS= read -r line; do
+		[[ -z ${line} ]] && continue
+		name="${line%%$'\t'*}"
+		[[ ${name} == "${want}" ]] || continue
+		rest="${line#*$'\t'}"
+		printf '%s\n' "${rest}"
+		return 0
+	done <<<"${DOTS_DESIRED_META}"
+	return 1
+}
+
+dots_desired_meta_owner() {
+	local rest
+	rest="$(dots_desired_meta_get "$1" 2>/dev/null || true)"
+	[[ -n ${rest} ]] || return 1
+	printf '%s\n' "${rest%%$'\t'*}"
+}
+
+dots_desired_meta_via() {
+	local rest
+	rest="$(dots_desired_meta_get "$1" 2>/dev/null || true)"
+	[[ -n ${rest} ]] || return 1
+	printf '%s\n' "${rest#*$'\t'}"
+}
+
+# Merge desired_via tokens without associative arrays.
+dots_desired_meta_note() {
+	local name="$1" owner="$2" via="$3"
+	local line cur_name cur_owner cur_via new_via="" found=0 rebuilt="" rest=""
+	[[ -n ${name} && -n ${via} ]] || return 0
+	[[ -n ${owner} ]] || owner="unknown"
+	while IFS= read -r line; do
+		[[ -z ${line} ]] && continue
+		cur_name="${line%%$'\t'*}"
+		rest="${line#*$'\t'}"
+		cur_owner="${rest%%$'\t'*}"
+		cur_via="${rest#*$'\t'}"
+		if [[ ${cur_name} == "${name}" ]]; then
+			found=1
+			case ",${cur_via}," in
+			*",${via},"*) new_via="${cur_via}" ;;
+			*) new_via="${cur_via}, ${via}" ;;
+			esac
+			# Keep the first concrete owner; explicit-package is provenance, not ownership.
+			[[ ${cur_owner} == unknown || ${cur_owner} == explicit-package ]] && [[ ${owner} != explicit-package ]] && cur_owner="${owner}"
+			rebuilt="${rebuilt}${cur_name}"$'\t'"${cur_owner}"$'\t'"${new_via}"$'\n'
+		else
+			rebuilt="${rebuilt}${line}"$'\n'
+		fi
+	done <<<"${DOTS_DESIRED_META:-}"
+	if [[ ${found} -eq 0 ]]; then
+		rebuilt="${rebuilt}${name}"$'\t'"${owner}"$'\t'"${via}"$'\n'
+	fi
+	DOTS_DESIRED_META="${rebuilt}"
+}
+
+# Add explicit profile packages (PROFILE_PKG_INCLUDE) into desired token lists.
+dots_desired_merge_explicit_packages() {
+	local -a effective_inc=()
+	local p e skip
+	for p in "${PROFILE_PKG_INCLUDE[@]+"${PROFILE_PKG_INCLUDE[@]}"}"; do
+		[[ -n ${p} ]] || continue
+		skip=0
+		for e in "${PROFILE_PKG_EXCLUDE[@]+"${PROFILE_PKG_EXCLUDE[@]}"}"; do
+			[[ ${e} == "${p}" ]] && {
+				skip=1
+				break
+			}
+		done
+		[[ ${skip} -eq 0 ]] && effective_inc+=("${p}")
+	done
+	[[ ${#effective_inc[@]} -gt 0 ]] || return 0
+
+	dots_require_python 0 || return 1
+	local groups_csv components_csv explicit_csv pyhome plan rc=0
+	groups_csv="$(
+		IFS=,
+		echo "${DOTS_RESOLVED_GROUPS[*]+"${DOTS_RESOLVED_GROUPS[*]}"}"
+	)"
+	components_csv="$(
+		IFS=,
+		echo "${DOTS_WITH_COMPONENTS[@]+"${DOTS_WITH_COMPONENTS[@]}"}"
+	)"
+	explicit_csv="$(
+		IFS=,
+		echo "${effective_inc[*]}"
+	)"
+	pyhome="$(mktemp -d "${TMPDIR:-/tmp}/dots-desired-exc.XXXXXX")"
+	plan="$(
+		DOTS_DIR="${DIR}" \
+			GROUPS_CSV="${groups_csv}" \
+			COMPONENTS_CSV="${components_csv}" \
+			EXPLICIT_CSV="${explicit_csv}" \
+			HOME="${pyhome}" \
+			PYTHONDONTWRITEBYTECODE=1 \
+			PYTHONNOUSERSITE=1 \
+			"${DOTS_PYTHON}" -B "${DIR}/helpers/package_truth.py" explicit-plan
+	)" || rc=$?
+	rm -rf "${pyhome}"
+	[[ ${rc} -eq 0 ]] || return 1
+
+	local py="${DOTS_PYTHON:-python3}" tag short owner via
+	while IFS=$'\t' read -r tag short owner via; do
+		[[ -z ${short} ]] && continue
+		case "${tag}" in
+		cask)
+			if ! dots_pkg_in_list "${short}" "${DOTS_DESIRED_CASKS[@]+"${DOTS_DESIRED_CASKS[@]}"}"; then
+				DOTS_DESIRED_CASKS+=("${short}")
+			fi
+			;;
+		brew | native)
+			if ! dots_pkg_in_list "${short}" "${DOTS_DESIRED_FORMULAE[@]+"${DOTS_DESIRED_FORMULAE[@]}"}"; then
+				DOTS_DESIRED_FORMULAE+=("${short}")
+			fi
+			;;
+		skip) ;;
+		esac
+		[[ -n ${via} ]] && dots_desired_meta_note "${short}" "${owner:-unknown}" "${via}"
+	done < <(
+		PLAN_JSON="${plan}" "${py}" -B - <<'PY2'
+import json, os
+plan = json.loads(os.environ["PLAN_JSON"])
+for item in plan.get("install") or []:
+    kind = (item.get("install_kind") or "formula").strip()
+    tok = (item.get("install_token") or item.get("name") or "").strip()
+    name = (item.get("name") or tok.split("/")[-1]).strip()
+    if not name:
+        continue
+    owner = (item.get("owner") or "unknown").strip()
+    via = (item.get("desired_via") or "explicit-package").strip()
+    if kind == "cask":
+        tag = "cask"
+    elif kind == "native":
+        tag = "native"
+    else:
+        tag = "brew"
+    print(f"{tag}\t{name}\t{owner}\t{via}")
+for item in plan.get("skipped") or []:
+    if item.get("reason") != "satisfied_by_owner_bundle":
+        continue
+    name = (item.get("name") or "").strip()
+    owner = (item.get("owner") or "unknown").strip()
+    if name:
+        print(f"skip\t{name}\t{owner}\texplicit-package")
+PY2
+	)
+}
+
 dots_desired_packages_resolve() {
 	DOTS_DESIRED_FORMULAE=()
 	DOTS_DESIRED_CASKS=()
+	dots_desired_meta_reset
 	DOTS_RESOLVED_GROUPS=("${DOTS_RESOLVED_GROUPS[@]+"${DOTS_RESOLVED_GROUPS[@]}"}")
 	DOTS_WITH_COMPONENTS=("${DOTS_WITH_COMPONENTS[@]+"${DOTS_WITH_COMPONENTS[@]}"}")
 	local -a files=()
@@ -319,8 +502,14 @@ dots_desired_packages_resolve() {
 	seen_f=$'\n'
 	seen_c=$'\n'
 	for p in "${uniq_files[@]+"${uniq_files[@]}"}"; do
+		local file_owner="unknown"
+		case "${p}" in
+		*/brew/groups/*.Brewfile) file_owner="group:$(basename "${p}" .Brewfile)" ;;
+		*/Brewfile.*) file_owner="component:$(basename "${p}" | sed 's/^Brewfile\.//')" ;;
+		esac
 		while IFS=$'\t' read -r kind token; do
 			[[ -z ${token} ]] && continue
+			local short="${token##*/}"
 			case "${kind}" in
 			brew)
 				case "${seen_f}" in
@@ -330,6 +519,7 @@ dots_desired_packages_resolve() {
 					seen_f="${seen_f}${token}"$'\n'
 					;;
 				esac
+				dots_desired_meta_note "${short}" "${file_owner}" "${file_owner}"
 				;;
 			cask)
 				case "${seen_c}" in
@@ -339,10 +529,12 @@ dots_desired_packages_resolve() {
 					seen_c="${seen_c}${token}"$'\n'
 					;;
 				esac
+				dots_desired_meta_note "${short}" "${file_owner}" "${file_owner}"
 				;;
 			esac
 		done < <(dots_brewfile_tokens "${p}" all)
 	done
+	dots_desired_merge_explicit_packages
 }
 
 dots_pkg_brew() {
@@ -615,6 +807,23 @@ dots_pkg_status_print() {
 	echo "      Docs: https://sempervent.github.io/dots/using/components/"
 }
 
+# Load active profile package scope when the caller has not already loaded one.
+dots_pkg_ensure_profile_scope() {
+	[[ -n ${PROFILE_NAME:-} ]] && return 0
+	[[ -n ${DOTS_ACTIVE_PROFILE_FILE:-} && -f ${DOTS_ACTIVE_PROFILE_FILE} ]] || return 0
+	declare -F dots_load_profile_file >/dev/null 2>&1 || return 0
+	dots_load_profile_file "${DOTS_ACTIVE_PROFILE_FILE}" >/dev/null || return 1
+	DOTS_RESOLVED_GROUPS=("${PROFILE_PACKAGES[@]+"${PROFILE_PACKAGES[@]}"}")
+	if declare -F dots_compute_effective_with >/dev/null 2>&1; then
+		dots_compute_effective_with >/dev/null 2>&1 || true
+		EFFECTIVE_WITH=("${EFFECTIVE_WITH[@]+"${EFFECTIVE_WITH[@]}"}")
+		if [[ ${#EFFECTIVE_WITH[@]} -gt 0 ]]; then
+			DOTS_WITH_COMPONENTS=("${EFFECTIVE_WITH[@]}")
+		fi
+	fi
+	return 0
+}
+
 # Explain one package name (formula or cask). Read-only.
 dots_pkg_explain() {
 	local name="$1"
@@ -622,6 +831,7 @@ dots_pkg_explain() {
 		echo "Usage: ./dots packages explain NAME" >&2
 		return 1
 	}
+	dots_pkg_ensure_profile_scope || return 1
 	dots_desired_packages_resolve
 	dots_pkg_build_ownership_catalog
 
@@ -708,12 +918,68 @@ dots_pkg_explain() {
 		state=UNDECLARED
 	fi
 
+	local desired_str="NO"
+	[[ ${in_desired} -eq 1 ]] && desired_str="YES"
+	local known_str=""
+	if dots_pkg_known_owners "${name}" >/dev/null 2>&1; then
+		known_str="$(dots_pkg_known_owners "${name}" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+	fi
+
+	local installable_str="unknown" install_method="none" unsup_reason=""
+	if [[ -f ${DIR}/helpers/package_truth.py ]] && declare -F dots_require_python >/dev/null 2>&1 && dots_require_python 0 2>/dev/null; then
+		local _truth_out _pyhome
+		_pyhome="$(mktemp -d "${TMPDIR:-/tmp}/dots-pkg-exp.XXXXXX")"
+		_truth_out="$(
+			DOTS_DIR="${DIR}" \
+				HOME="${_pyhome}" \
+				PYTHONDONTWRITEBYTECODE=1 \
+				PYTHONNOUSERSITE=1 \
+				"${DOTS_PYTHON}" -B "${DIR}/helpers/package_truth.py" resolve --selector "${name}" 2>/dev/null || true
+		)"
+		rm -rf "${_pyhome}"
+		if [[ -n ${_truth_out} ]]; then
+			local _parsed
+			_parsed="$(
+				TRUTH_JSON="${_truth_out}" "${DOTS_PYTHON}" -B - <<'PY' 2>/dev/null || true
+import json, os
+d = json.loads(os.environ["TRUTH_JSON"])
+pkg = d.get("package") or {}
+inst = d.get("installable")
+print("INST=" + ("yes" if inst else "no"))
+print("METH=" + str(pkg.get("install_method") or "none"))
+print("REAS=" + str(d.get("unsupported_reason") or pkg.get("unsupported_reason") or ""))
+PY
+			)"
+			while IFS= read -r _line; do
+				case "${_line}" in
+				INST=*) installable_str="${_line#INST=}" ;;
+				METH=*) install_method="${_line#METH=}" ;;
+				REAS=*) unsup_reason="${_line#REAS=}" ;;
+				esac
+			done <<<"${_parsed}"
+		fi
+	fi
+
+	local meta_owner="" meta_via=""
+	meta_owner="$(dots_desired_meta_owner "${name}" 2>/dev/null || true)"
+	meta_via="$(dots_desired_meta_via "${name}" 2>/dev/null || true)"
+	[[ -n ${meta_owner} ]] && known_str="${meta_owner}"
+
 	echo "Package: ${name}"
 	echo "  kind:          ${kind}"
 	echo "  installed:     ${installed}"
 	echo "  brew-owned:    ${brew_owned}"
+	echo "  installable:   ${installable_str} (${install_method})"
+	[[ -n ${unsup_reason} ]] && echo "  unsupported:   ${unsup_reason}"
 	echo "  outdated:      ${outdated}"
 	echo "  state:         ${state}"
+	echo "  owner:         ${known_str:-(none)}"
+	if [[ -n ${meta_via} ]]; then
+		echo "  desired via:   ${meta_via}"
+	elif [[ ${in_desired} -eq 1 ]]; then
+		echo "  desired via:   ${known_str:-(desired)}"
+	fi
+	echo "  desired:       ${desired_str}"
 	echo -n "  active owners: "
 	if dots_pkg_active_owners "${name}" >/dev/null 2>&1; then
 		dots_pkg_active_owners "${name}" | tr '\n' ' '
@@ -722,14 +988,29 @@ dots_pkg_explain() {
 		echo "(none)"
 	fi
 	echo -n "  known owners:  "
-	if dots_pkg_known_owners "${name}" >/dev/null 2>&1; then
-		dots_pkg_known_owners "${name}" | tr '\n' ' '
-		echo ""
+	if [[ -n ${known_str} ]]; then
+		echo "${known_str}"
 	else
-		echo "(none — not in group/component Brewfiles)"
+		echo "(none — not in groups/components registry)"
 	fi
 	echo "  activate:"
+	if [[ -n ${known_str} && ${installable_str} != "no" ]]; then
+		echo "    ./dots install ${name}"
+	elif [[ -n ${known_str} && ${installable_str} == "no" ]]; then
+		echo "    (direct install unavailable on this platform; select owning group instead)"
+	fi
 	dots_pkg_activate_hint "${name}" | sed 's/^/    /'
+	if [[ -n ${known_str} ]]; then
+		echo "  inspect:"
+		local own
+		while IFS= read -r own; do
+			[[ -z ${own} ]] && continue
+			case "${own}" in
+			group:*) echo "    ./dots packages group ${own#group:}" ;;
+			component:*) echo "    ./dots components show ${own#component:}" ;;
+			esac
+		done < <(dots_pkg_known_owners "${name}" 2>/dev/null || true)
+	fi
 }
 
 # Resolve desired set, classify inventory, optionally print.
@@ -740,6 +1021,8 @@ dots_pkg_status_report() {
 	local fast="${2:-0}"
 	DOTS_RESOLVED_GROUPS=("${DOTS_RESOLVED_GROUPS[@]+"${DOTS_RESOLVED_GROUPS[@]}"}")
 	DOTS_WITH_COMPONENTS=("${DOTS_WITH_COMPONENTS[@]+"${DOTS_WITH_COMPONENTS[@]}"}")
+
+	dots_pkg_ensure_profile_scope || return 1
 
 	if ! command -v "${DOTS_BREW_BIN:-brew}" >/dev/null 2>&1 && [[ -z ${DOTS_PKG_MOCK_LEAVES+x} ]]; then
 		[[ ${quiet} -eq 0 ]] && echo "Packages: Homebrew unavailable"
@@ -781,41 +1064,324 @@ dots_pkg_suggest_declare() {
 }
 
 # Upgrade only managed (desired) outdated packages. --all upgrades undeclared too (opt-in).
+# Flags: [--dry-run] [--json] [--yes|-y] [--all] [--profile NAME|PATH]
 dots_pkg_upgrade() {
-	local all=0
-	local a
-	for a in "$@"; do
-		[[ ${a} == --all ]] && all=1
+	local all=0 dry="${DRY_RUN:-0}" yes=0 json=0 profile_arg=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--all) all=1 ;;
+		--dry-run) dry=1 ;;
+		--json)
+			json=1
+			dry=1
+			;;
+		--yes | -y) yes=1 ;;
+		--profile)
+			profile_arg="${2:-}"
+			[[ -n ${profile_arg} ]] || {
+				echo "Error: --profile requires a value" >&2
+				return 1
+			}
+			shift
+			;;
+		--profile=*)
+			profile_arg="${1#*=}"
+			;;
+		-h | --help)
+			cat <<'EOF'
+Usage: ./dots upgrade [--dry-run] [--json] [--yes] [--profile NAME|PATH] [--all]
+
+Upgrades installed Homebrew software in the active DOTS desired scope.
+Does NOT pull the DOTS repo (that is ./dots update).
+Does NOT run brew bundle cleanup, brew cleanup, or OS apt/dnf/pacman/xbps upgrades.
+
+Options:
+  --dry-run         Preview outdated managed, excluded, and undeclared packages
+  --json            Emit structured JSON preview (implies --dry-run)
+  --yes, -y         Skip confirmation prompt
+  --profile NAME    Scope upgrades to NAME without changing active profile
+  --all             Also upgrade Homebrew packages outside active DOTS desired state
+EOF
+			return 0
+			;;
+		*)
+			echo "Error: unknown upgrade option: $1" >&2
+			return 1
+			;;
+		esac
+		shift
 	done
-	if [[ ${DRY_RUN:-0} -eq 1 ]]; then
-		echo "[dry-run] would upgrade managed outdated packages (all=${all})"
-		return 0
+
+	if [[ -n ${profile_arg} ]]; then
+		if declare -F dots_packages_plan_load_profile >/dev/null 2>&1; then
+			dots_packages_plan_load_profile "${profile_arg}" || return 1
+		else
+			echo "Error: profile helpers unavailable for --profile" >&2
+			return 1
+		fi
 	fi
+
+	local scope_profile="${PROFILE_NAME:-${DOTS_ACTIVE_PROFILE:-${DOTS_PROFILE:-"(default)"}}}"
+
+	# Platform check: do not casually map to apt/dnf/pacman/xbps OS upgrades.
+	if ! command -v "${DOTS_BREW_BIN:-brew}" >/dev/null 2>&1 &&
+		[[ -z ${DOTS_PKG_MOCK_OUTDATED_FORMULAE+x} && -z ${DOTS_PKG_MOCK_OUTDATED_CASKS+x} ]]; then
+		if [[ ${json} -eq 1 ]]; then
+			if declare -F dots_require_python >/dev/null 2>&1 && dots_require_python 0 2>/dev/null; then
+				SCOPE_PROFILE="${scope_profile}" ALL_FLAG="${all}" "${DOTS_PYTHON}" -B <<'PY'
+import json, os
+print(json.dumps({
+    "schema_version": 1,
+    "profile": os.environ.get("SCOPE_PROFILE", ""),
+    "all": os.environ.get("ALL_FLAG", "0") == "1",
+    "homebrew_available": False,
+    "note": "Homebrew/Linuxbrew unavailable; OS package managers are not upgraded by dots upgrade.",
+    "would_upgrade": [],
+    "excluded": [],
+    "undeclared": [],
+}, indent=2))
+PY
+				return 0
+			fi
+		fi
+		if [[ "$(uname -s)" == "Linux" ]]; then
+			echo "Note: Homebrew/Linuxbrew is not installed on this host."
+			echo "DOTS scoped upgrades manage Homebrew formulae/casks only;"
+			echo "OS package upgrades (apt/dnf/pacman/xbps) are not run by 'dots upgrade'."
+			return 0
+		fi
+		echo "Error: Homebrew is not available." >&2
+		return 1
+	fi
+
 	dots_desired_packages_resolve
-	local -a to_f=() to_c=()
-	local line f
+	dots_pkg_build_ownership_catalog
+
+	local -a to_f=() to_c=() excluded_f=() excluded_c=() undeclared_f=() undeclared_c=()
+	local line
 	while IFS= read -r line; do
 		[[ -z ${line} ]] && continue
-		if [[ ${all} -eq 1 ]] || dots_pkg_in_list "${line}" "${DOTS_DESIRED_FORMULAE[@]+"${DOTS_DESIRED_FORMULAE[@]}"}"; then
+		if dots_pkg_in_list "${line}" "${DOTS_DESIRED_FORMULAE[@]+"${DOTS_DESIRED_FORMULAE[@]}"}"; then
 			to_f+=("${line}")
+		elif dots_pkg_has_known_owner "${line}"; then
+			excluded_f+=("${line}")
+			[[ ${all} -eq 1 ]] && to_f+=("${line}")
+		else
+			undeclared_f+=("${line}")
+			[[ ${all} -eq 1 ]] && to_f+=("${line}")
 		fi
 	done < <(dots_pkg_outdated_formulae)
+
 	while IFS= read -r line; do
 		[[ -z ${line} ]] && continue
-		if [[ ${all} -eq 1 ]] || dots_pkg_in_list "${line}" "${DOTS_DESIRED_CASKS[@]+"${DOTS_DESIRED_CASKS[@]}"}"; then
+		if dots_pkg_in_list "${line}" "${DOTS_DESIRED_CASKS[@]+"${DOTS_DESIRED_CASKS[@]}"}"; then
 			to_c+=("${line}")
+		elif dots_pkg_has_known_owner "${line}"; then
+			excluded_c+=("${line}")
+			[[ ${all} -eq 1 ]] && to_c+=("${line}")
+		else
+			undeclared_c+=("${line}")
+			[[ ${all} -eq 1 ]] && to_c+=("${line}")
 		fi
 	done < <(dots_pkg_outdated_casks)
 
-	if [[ ${all} -eq 1 ]]; then
-		echo "Warn: --all may update packages not declared by DOTS (Homebrew will upgrade them)."
-	fi
-	if [[ ${#to_f[@]} -eq 0 && ${#to_c[@]} -eq 0 ]]; then
-		echo "OK: nothing outdated in scope"
+	if [[ ${json} -eq 1 ]]; then
+		dots_require_python 0 || return 1
+		SCOPE_PROFILE="${scope_profile}" \
+			ALL_FLAG="${all}" \
+			TO_F="$(printf '%s\n' "${to_f[@]+"${to_f[@]}"}")" \
+			TO_C="$(printf '%s\n' "${to_c[@]+"${to_c[@]}"}")" \
+			EX_F="$(printf '%s\n' "${excluded_f[@]+"${excluded_f[@]}"}")" \
+			EX_C="$(printf '%s\n' "${excluded_c[@]+"${excluded_c[@]}"}")" \
+			UN_F="$(printf '%s\n' "${undeclared_f[@]+"${undeclared_f[@]}"}")" \
+			UN_C="$(printf '%s\n' "${undeclared_c[@]+"${undeclared_c[@]}"}")" \
+			DESIRED_META="${DOTS_DESIRED_META:-}" \
+			"${DOTS_PYTHON}" -B <<'PY'
+import json, os
+def via_for(name):
+    for line in os.environ.get("DESIRED_META", "").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[0] == name:
+            return parts[2]
+    return None
+def rows(env_f, env_c):
+    out = []
+    for x in os.environ.get(env_f, "").splitlines():
+        name = x.strip()
+        if not name:
+            continue
+        row = {"name": name, "kind": "formula"}
+        via = via_for(name)
+        if via:
+            row["desired_via"] = via
+        out.append(row)
+    for x in os.environ.get(env_c, "").splitlines():
+        name = x.strip()
+        if not name:
+            continue
+        row = {"name": name, "kind": "cask"}
+        via = via_for(name)
+        if via:
+            row["desired_via"] = via
+        out.append(row)
+    return out
+print(json.dumps({
+    "schema_version": 1,
+    "profile": os.environ.get("SCOPE_PROFILE", ""),
+    "all": os.environ.get("ALL_FLAG", "0") == "1",
+    "homebrew_available": True,
+    "would_upgrade": rows("TO_F", "TO_C"),
+    "excluded": rows("EX_F", "EX_C"),
+    "undeclared": rows("UN_F", "UN_C"),
+}, indent=2))
+PY
 		return 0
 	fi
-	[[ ${#to_f[@]} -gt 0 ]] && dots_pkg_brew upgrade --formula "${to_f[@]}"
-	[[ ${#to_c[@]} -gt 0 ]] && dots_pkg_brew upgrade --cask "${to_c[@]}"
+
+	if [[ ${dry} -eq 1 ]]; then
+		echo "DOTS Upgrade (dry-run)"
+		echo ""
+		echo "Profile:"
+		echo "  ${scope_profile}"
+		echo ""
+		echo "Would upgrade:"
+		if [[ ${#to_f[@]} -eq 0 && ${#to_c[@]} -eq 0 ]]; then
+			echo "  (none)"
+		else
+			for line in "${to_f[@]+"${to_f[@]}"}"; do
+				echo "  ${line}"
+			done
+			for line in "${to_c[@]+"${to_c[@]}"}"; do
+				echo "  ${line} (cask)"
+			done
+		fi
+		echo ""
+		echo "Outdated but excluded from this profile:"
+		if [[ ${#excluded_f[@]} -eq 0 && ${#excluded_c[@]} -eq 0 ]]; then
+			echo "  (none)"
+		else
+			for line in "${excluded_f[@]+"${excluded_f[@]}"}"; do
+				echo "  ${line}"
+			done
+			for line in "${excluded_c[@]+"${excluded_c[@]}"}"; do
+				echo "  ${line} (cask)"
+			done
+		fi
+		echo ""
+		echo "Undeclared:"
+		if [[ ${#undeclared_f[@]} -eq 0 && ${#undeclared_c[@]} -eq 0 ]]; then
+			echo "  (none)"
+		else
+			for line in "${undeclared_f[@]+"${undeclared_f[@]}"}"; do
+				echo "  ${line}"
+			done
+			for line in "${undeclared_c[@]+"${undeclared_c[@]}"}"; do
+				echo "  ${line} (cask)"
+			done
+		fi
+		echo ""
+		echo "[dry-run] no packages upgraded."
+		return 0
+	fi
+
+	echo "DOTS Upgrade"
+	echo ""
+	echo "Profile:"
+	echo "  ${scope_profile}"
+	echo ""
+
+	if [[ ${#to_f[@]} -eq 0 && ${#to_c[@]} -eq 0 ]]; then
+		echo "OK: nothing outdated in scope"
+		if [[ ${#excluded_f[@]} -gt 0 || ${#excluded_c[@]} -gt 0 ]]; then
+			echo "Note: ${#excluded_f[@]} formula(e) / ${#excluded_c[@]} cask(s) outdated outside profile scope (use --all to include)."
+		fi
+		return 0
+	fi
+
+	local total=$((${#to_f[@]} + ${#to_c[@]}))
+	echo "Outdated managed software:"
+	for line in "${to_f[@]+"${to_f[@]}"}"; do
+		echo "  ${line}"
+	done
+	for line in "${to_c[@]+"${to_c[@]}"}"; do
+		echo "  ${line} (cask)"
+	done
+	echo ""
+	echo "${total} package(s) in scope can be upgraded."
+	if [[ ${all} -eq 1 ]]; then
+		echo "Warn: --all may upgrade Homebrew packages outside the active DOTS desired state."
+	fi
+
+	if [[ ${yes} -ne 1 ]]; then
+		if [[ ${DOTS_UI_NONINTERACTIVE:-0} -ne 1 ]] && { [[ -t 0 ]] || [[ -n ${DOTS_UI_ANSWERS:-} ]]; }; then
+			if [[ -z ${DOTS_UI_ANSWER_FD:-} ]] && declare -F dots_ui_load_answers >/dev/null 2>&1; then
+				dots_ui_load_answers
+			fi
+			local ans="n"
+			if declare -F dots_prompt_yesno >/dev/null 2>&1; then
+				if [[ ${all} -eq 1 ]]; then
+					ans="$(dots_prompt_yesno "Upgrade ALL ${total} Homebrew package(s) including outside DOTS scope" n)" || return 1
+				else
+					ans="$(dots_prompt_yesno "Upgrade now" y)" || return 1
+				fi
+			else
+				if [[ ${all} -eq 1 ]]; then
+					printf 'Upgrade ALL %s Homebrew package(s)? [y/N]: ' "${total}" >&2
+					read -r ans || return 1
+				else
+					printf 'Upgrade now? [Y/n]: ' >&2
+					read -r ans || return 1
+					[[ -z ${ans} ]] && ans="y"
+				fi
+			fi
+			case "${ans}" in
+			y | Y | yes | YES) ;;
+			*)
+				echo "Aborted. No packages upgraded."
+				return 0
+				;;
+			esac
+		else
+			if [[ ${all} -eq 1 ]]; then
+				echo "Error: --all in noninteractive mode requires --yes" >&2
+			else
+				echo "Error: confirmation required in noninteractive mode (pass --yes or --dry-run)" >&2
+			fi
+			return 1
+		fi
+	fi
+
+	local -a ok_pkgs=() fail_pkgs=() rem_pkgs=()
+	local pkg
+	for pkg in "${to_f[@]+"${to_f[@]}"}"; do
+		if dots_pkg_brew upgrade --formula "${pkg}"; then
+			ok_pkgs+=("${pkg}")
+		else
+			fail_pkgs+=("${pkg}")
+			rem_pkgs+=("${pkg}")
+		fi
+	done
+	for pkg in "${to_c[@]+"${to_c[@]}"}"; do
+		if dots_pkg_brew upgrade --cask "${pkg}"; then
+			ok_pkgs+=("${pkg} (cask)")
+		else
+			fail_pkgs+=("${pkg} (cask)")
+			rem_pkgs+=("${pkg} (cask)")
+		fi
+	done
+
+	if [[ ${#fail_pkgs[@]} -gt 0 ]]; then
+		echo "" >&2
+		echo "Upgrade completed with partial failures:" >&2
+		echo "  successful (${#ok_pkgs[@]}): ${ok_pkgs[*]:-(none)}" >&2
+		echo "  failed (${#fail_pkgs[@]}):     ${fail_pkgs[*]}" >&2
+		echo "  remaining (${#rem_pkgs[@]}):  ${rem_pkgs[*]}" >&2
+		return 1
+	fi
+
+	echo ""
+	echo "OK: upgraded ${#ok_pkgs[@]} package(s): ${ok_pkgs[*]}"
+	return 0
 }
 
 # Guard: never invoke cleanup from package helpers (tested via source scan + runtime).

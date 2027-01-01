@@ -9,9 +9,9 @@ _dots_complete() {
   local cmd="${COMP_WORDS[1]:-}"
   local sub="${COMP_WORDS[2]:-}"
 
-  local commands='setup status components lsp ai agent packages backup backups restore profile models check update help shell completion'
+  local commands='setup tui install upgrade status components lsp nvim ai agent packages skills mcp backup backups restore profile models check update help shell completion'
   local topics='overview getting-started shell completion keybindings profiles components supergroups packages ai models lsp skills backup data agent network agent-security hardware infra docs-tooling geo diagnostics media update commands files agent-evals agent-routing agent-teams'
-  local selectors='ai herdr hermes ollama llamacpp archify skills ai-skills drawthings opencode codex cursor fluidvoice images tex mactools orbstack davinci-resolve mitmproxy syncthing lsp ai-server pi litellm agent-sandbox openrig'
+  local selectors='ai herdr hermes ollama llamacpp archify skills ai-skills frontend-skills drawthings opencode codex cursor fluidvoice images tex mactools karabiner-elements orbstack davinci-resolve mitmproxy syncthing lsp ai-server pi litellm agent-sandbox openrig'
   local groups='core modern workstation infra media gui server dev security network hardware data backup geo containers k8s docs'
   local profiles='base home work server all'
   local providers='ollama llamacpp drawthings fluidvoice all'
@@ -21,10 +21,15 @@ _dots_complete() {
   local model_subs='discover pull plan --list'
   local shell_subs='status keys startup'
   local completion_subs='status paths'
-  local pkg_subs='groups group plan status explain outdated upgrade adopt help'
+  local pkg_subs='groups group leaves leaf-packages plan status explain outdated upgrade adopt audit help'
+  local profile_subs='list show plan resolve add remove add-package remove-package add-skill remove-skill add-mcp remove-mcp mutate diff apply create switch help'
   local component_subs='list active show help'
   local ai_subs='status doctor up down help'
-  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp costs gateway'
+  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities bundles costs gateway'
+  local skill_subs='list status show find check audit update reconcile'
+  local skill_ids='skill-security-review systematic-debugging verification-methodology implementation-planning spec-driven-development software-architecture software-architecture-analysis secure-software-engineering technical-documentation adr-authoring cli-builder docker-compose kubernetes terraform release-engineering playwright archify agent-evals-and-observability agent-production-operations litellm ml-engineering workflow-architect capacity-and-cost-engineering privacy-engineering product-analytics-and-measurement telemetry security-audit agents-md code-simplifier skill-authoring hf-cli frontend-design'
+  local mcp_subs='list show status doctor search inspect enable disable plan sync audit'
+  local mcp_ids='dots-model-scout dots-expert drawthings'
 
   _dots_custom_profiles() {
     local d="${HOME}/.config/dots/profiles" f
@@ -60,6 +65,16 @@ _dots_complete() {
       ;;
     *)
       COMPREPLY=($(compgen -W "--dry-run --yes --profile --with --without --help" -- "${cur}"))
+      ;;
+    esac
+    ;;
+  tui)
+    case "${prev}" in
+    --profile)
+      COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+      ;;
+    *)
+      COMPREPLY=($(compgen -W "--profile --dry-run --help" -- "${cur}"))
       ;;
     esac
     ;;
@@ -106,7 +121,27 @@ _dots_complete() {
     COMPREPLY=($(compgen -W "${ai_subs}" -- "${cur}"))
     ;;
   agent)
-    COMPREPLY=($(compgen -W "${agent_subs}" -- "${cur}"))
+    if [[ ${COMP_CWORD} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${agent_subs}" -- "${cur}"))
+    elif [[ ${sub} == capabilities ]]; then
+      COMPREPLY=($(compgen -W "eval results compare explain recommend calibrate models --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history" -- "${cur}"))
+    elif [[ ${sub} == bundles ]]; then
+      COMPREPLY=($(compgen -W "list show status audit plan --profile" -- "${cur}"))
+    fi
+    ;;
+  skills)
+    if [[ ${COMP_CWORD} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${skill_subs}" -- "${cur}"))
+    else
+      COMPREPLY=($(compgen -W "${skill_ids}" -- "${cur}"))
+    fi
+    ;;
+  mcp)
+    if [[ ${COMP_CWORD} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${mcp_subs}" -- "${cur}"))
+    else
+      COMPREPLY=($(compgen -W "${mcp_ids}" -- "${cur}"))
+    fi
     ;;
   shell)
     COMPREPLY=($(compgen -W "${shell_subs}" -- "${cur}"))
@@ -114,8 +149,53 @@ _dots_complete() {
   completion)
     COMPREPLY=($(compgen -W "${completion_subs}" -- "${cur}"))
     ;;
+  install)
+    case "${prev}" in
+    --profile)
+      COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+      ;;
+    *)
+      if [[ ${cur} == -* ]]; then
+        COMPREPLY=($(compgen -W "--dry-run --yes --no-apply --profile --help" -- "${cur}"))
+      else
+        COMPREPLY=($(compgen -W "${groups} ${selectors}" -- "${cur}"))
+      fi
+      ;;
+    esac
+    ;;
+  upgrade)
+    case "${prev}" in
+    --profile)
+      COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+      ;;
+    *)
+      COMPREPLY=($(compgen -W "--dry-run --yes --profile --all --help" -- "${cur}"))
+      ;;
+    esac
+    ;;
   profile)
-    COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+    if [[ ${COMP_CWORD} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${profile_subs} ${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+    elif [[ ${sub} == show || ${sub} == diff || ${sub} == apply || ${sub} == switch ]]; then
+      COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+    elif [[ ${sub} == mutate || ${sub} == plan ]]; then
+      case "${prev}" in
+      --profile)
+        COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+        ;;
+      *)
+        COMPREPLY=($(compgen -W "--profile --add --remove --add-package --remove-package --expected-hash --preserve-active --apply --dry-run --yes --json --help" -- "${cur}"))
+        ;;
+      esac
+    elif [[ ${sub} == add || ${sub} == remove ]]; then
+      if [[ ${cur} == -* ]]; then
+        COMPREPLY=($(compgen -W "--profile --apply --dry-run --yes --help" -- "${cur}"))
+      else
+        COMPREPLY=($(compgen -W "${groups} ${selectors}" -- "${cur}"))
+      fi
+    else
+      COMPREPLY=($(compgen -W "${profiles} $(_dots_custom_profiles)" -- "${cur}"))
+    fi
     ;;
   restore)
     COMPREPLY=($(compgen -W "$(_dots_snapshots)" -- "${cur}"))

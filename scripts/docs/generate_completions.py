@@ -23,6 +23,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import metadata as meta  # noqa: E402
 
 ROOT = meta.ROOT
+
+
+def _capability_words() -> tuple[str, str]:
+    import tomllib
+
+    skills = tomllib.loads((ROOT / "configs/skills/manifest.toml").read_text(encoding="utf-8"))
+    servers = tomllib.loads((ROOT / "configs/agents/mcp-trust.toml").read_text(encoding="utf-8"))
+    skill_names = " ".join(str(row.get("name")) for row in skills.get("skills") or [] if row.get("name"))
+    mcp_ids = " ".join(str(row.get("id")) for row in servers.get("mcp_servers") or [] if row.get("id"))
+    return skill_names, mcp_ids
 OUT_DIR = ROOT / "generated" / "completions"
 ZSH_OUT = OUT_DIR / "_dots"
 BASH_OUT = OUT_DIR / "dots.bash"
@@ -100,7 +110,8 @@ def build_zsh() -> str:
     model_subs = ["discover", "pull", "plan", "--list"]
     shell_subs = ["status", "keys", "startup"]
     completion_subs = ["status", "paths"]
-    pkg_subs = ["groups", "group", "plan", "status", "explain", "outdated", "upgrade", "adopt", "help"]
+    pkg_subs = ["groups", "group", "leaves", "leaf-packages", "plan", "status", "explain", "outdated", "upgrade", "adopt", "audit", "help"]
+    profile_subs = ["list", "show", "plan", "resolve", "add", "remove", "add-package", "remove-package", "add-skill", "remove-skill", "add-mcp", "remove-mcp", "mutate", "diff", "apply", "create", "switch", "help"]
     component_subs = ["list", "active", "show", "help"]
     ai_subs = ["status", "doctor", "up", "down", "help"]
     agent_subs = [
@@ -118,9 +129,25 @@ def build_zsh() -> str:
         "apply",
         "discard",
         "mcp",
+        "capabilities",
+        "bundles",
         "costs",
         "gateway",
     ]
+    import tomllib
+
+    skill_names = [
+        str(row.get("name"))
+        for row in tomllib.loads((ROOT / "configs/skills/manifest.toml").read_text(encoding="utf-8")).get("skills") or []
+        if row.get("name")
+    ]
+    mcp_ids = [
+        str(row.get("id"))
+        for row in tomllib.loads((ROOT / "configs/agents/mcp-trust.toml").read_text(encoding="utf-8")).get("mcp_servers") or []
+        if row.get("id")
+    ]
+    skill_subs = ["list", "status", "show", "find", "check", "audit", "update"]
+    mcp_subs = ["list", "show", "status", "doctor", "search", "inspect", "enable", "disable", "plan", "sync", "audit"]
 
     lines = [
         HEADER_ZSH.rstrip(),
@@ -129,8 +156,8 @@ def build_zsh() -> str:
         "  local curcontext=\"$curcontext\" state state_descr line",
         "  typeset -A opt_args",
         "  local -a commands topics selectors groups profiles providers tiers",
-        "  local -a lsp_subs model_subs shell_subs completion_subs pkg_subs",
-        "  local -a component_subs ai_subs agent_subs lsp_ids",
+        "  local -a lsp_subs model_subs shell_subs completion_subs pkg_subs profile_subs",
+        "  local -a component_subs ai_subs agent_subs lsp_ids skill_subs skill_ids mcp_subs mcp_ids",
         "",
         "  commands=(",
         *cmd_pairs,
@@ -152,9 +179,14 @@ def build_zsh() -> str:
         "  shell_subs=(" + " ".join(f"'{s}'" for s in shell_subs) + ")",
         "  completion_subs=(" + " ".join(f"'{s}'" for s in completion_subs) + ")",
         "  pkg_subs=(" + " ".join(f"'{s}'" for s in pkg_subs) + ")",
+        "  profile_subs=(" + " ".join(f"'{s}'" for s in profile_subs) + ")",
         "  component_subs=(" + " ".join(f"'{s}'" for s in component_subs) + ")",
         "  ai_subs=(" + " ".join(f"'{s}'" for s in ai_subs) + ")",
         "  agent_subs=(" + " ".join(f"'{s}'" for s in agent_subs) + ")",
+        "  skill_subs=(" + " ".join(f"'{s}'" for s in skill_subs) + ")",
+        "  skill_ids=(" + " ".join(f"'{s}'" for s in skill_names) + ")",
+        "  mcp_subs=(" + " ".join(f"'{s}'" for s in mcp_subs) + ")",
+        "  mcp_ids=(" + " ".join(f"'{s}'" for s in mcp_ids) + ")",
         "  lsp_ids=(" + " ".join(f"'{s}'" for s in lsp_ids) + ")",
         "",
         "  _arguments -C \\",
@@ -231,6 +263,20 @@ def build_zsh() -> str:
         "    ai)",
         "      _values 'ai' ${ai_subs[@]}",
         "      ;;",
+        "    skills)",
+        "      if (( CURRENT == 3 )); then",
+        "        _values 'skill' ${skill_subs[@]}",
+        "      else",
+        "        _values 'skill-id' ${skill_ids[@]}",
+        "      fi",
+        "      ;;",
+        "    mcp)",
+        "      if (( CURRENT == 3 )); then",
+        "        _values 'mcp' ${mcp_subs[@]}",
+        "      else",
+        "        _values 'mcp-id' ${mcp_ids[@]}",
+        "      fi",
+        "      ;;",
         "    agent)",
         "      if (( CURRENT == 3 )) && [[ ${words[2]} == eval ]]; then",
         "        _values 'eval' list run results compare regressions baseline calibrate import-openrouter",
@@ -242,6 +288,10 @@ def build_zsh() -> str:
         "        _values 'team-up' dots-pair dots-triad dots-investigate --project --dry-run --help",
         "      elif (( CURRENT == 3 )) && [[ ${words[2]} == route ]]; then",
         "        _values 'route' --task --language --context --output --quality --max-cost --simulate --local --json --help",
+        "      elif (( CURRENT == 3 )) && [[ ${words[2]} == capabilities ]]; then",
+        "        _values 'capabilities' eval results compare explain recommend calibrate models --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history",
+        "      elif (( CURRENT == 3 )) && [[ ${words[2]} == bundles ]]; then",
+        "        _values 'bundles' list show status audit plan --profile",
         "      else",
         "        _values 'agent' ${agent_subs[@]}",
         "      fi",
@@ -252,8 +302,66 @@ def build_zsh() -> str:
         "    completion)",
         "      _values 'completion' ${completion_subs[@]}",
         "      ;;",
+        "    tui)",
+        "      case ${words[CURRENT-1]} in",
+        "      --profile|--profile=*)",
+        "        _dots_profiles",
+        "        ;;",
+        "      *)",
+        "        _values 'tui flags' --profile --dry-run --help",
+        "        ;;",
+        "      esac",
+        "      ;;",
+        "    install)",
+        "      case ${words[CURRENT-1]} in",
+        "      --profile|--profile=*)",
+        "        _dots_profiles",
+        "        ;;",
+        "      *)",
+        "        if [[ ${words[CURRENT]} == -* ]]; then",
+        "          _values 'install flags' --dry-run --yes --only --no-apply --profile --help",
+        "        else",
+        "          _describe -t groups 'package group' groups",
+        "          _describe -t selectors 'component/supergroup' selectors",
+        "        fi",
+        "        ;;",
+        "      esac",
+        "      ;;",
+        "    upgrade)",
+        "      case ${words[CURRENT-1]} in",
+        "      --profile|--profile=*)",
+        "        _dots_profiles",
+        "        ;;",
+        "      *)",
+        "        _values 'upgrade flags' --dry-run --yes --profile --all --help",
+        "        ;;",
+        "      esac",
+        "      ;;",
         "    profile)",
-        "      _dots_profiles",
+        "      if (( CURRENT == 2 )); then",
+        "        _values 'profile' ${profile_subs[@]}",
+        "        _dots_profiles",
+        "      elif [[ ${words[2]} == show || ${words[2]} == diff || ${words[2]} == apply || ${words[2]} == switch ]]; then",
+        "        _dots_profiles",
+        "      elif [[ ${words[2]} == mutate || ${words[2]} == plan ]]; then",
+        "        case ${words[CURRENT-1]} in",
+        "        --profile|--profile=*)",
+        "          _dots_profiles",
+        "          ;;",
+        "        *)",
+        "          _values 'profile mutate flags' --profile --add --remove --add-package --remove-package --expected-hash --preserve-active --apply --dry-run --yes --json --help",
+        "          ;;",
+        "        esac",
+        "      elif [[ ${words[2]} == add || ${words[2]} == remove ]]; then",
+        "        if [[ ${words[CURRENT]} == -* ]]; then",
+        "          _values 'profile edit flags' --profile --apply --dry-run --yes --add --remove --add-package --remove-package --expected-hash --json --help",
+        "        else",
+        "          _describe -t groups 'package group' groups",
+        "          _describe -t selectors 'component/supergroup' selectors",
+        "        fi",
+        "      else",
+        "        _dots_profiles",
+        "      fi",
         "      ;;",
         "    restore)",
         "      _dots_snapshots",
@@ -318,6 +426,7 @@ def build_bash() -> str:
     prof_names = " ".join(profiles)
     prov_names = " ".join(providers)
     tier_names = " ".join(tiers)
+    skill_id_names, mcp_id_names = _capability_words()
 
     return f"""{HEADER_BASH}
 _dots_complete() {{
@@ -338,10 +447,15 @@ _dots_complete() {{
   local model_subs='discover pull plan --list'
   local shell_subs='status keys startup'
   local completion_subs='status paths'
-  local pkg_subs='groups group plan status explain outdated upgrade adopt help'
+  local pkg_subs='groups group leaves leaf-packages plan status explain outdated upgrade adopt audit help'
+  local profile_subs='list show plan resolve add remove add-package remove-package add-skill remove-skill add-mcp remove-mcp mutate diff apply create switch help'
   local component_subs='list active show help'
   local ai_subs='status doctor up down help'
-  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp costs gateway'
+  local agent_subs='status doctor sandbox models scout route eval team run worktrees diff apply discard mcp capabilities bundles costs gateway'
+  local skill_subs='list status show find check audit update reconcile'
+  local skill_ids='{skill_id_names}'
+  local mcp_subs='list show status doctor search inspect enable disable plan sync audit'
+  local mcp_ids='{mcp_id_names}'
 
   _dots_custom_profiles() {{
     local d="${{HOME}}/.config/dots/profiles" f
@@ -377,6 +491,16 @@ _dots_complete() {{
       ;;
     *)
       COMPREPLY=($(compgen -W "--dry-run --yes --profile --with --without --help" -- "${{cur}}"))
+      ;;
+    esac
+    ;;
+  tui)
+    case "${{prev}}" in
+    --profile)
+      COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+      ;;
+    *)
+      COMPREPLY=($(compgen -W "--profile --dry-run --help" -- "${{cur}}"))
       ;;
     esac
     ;;
@@ -423,7 +547,27 @@ _dots_complete() {{
     COMPREPLY=($(compgen -W "${{ai_subs}}" -- "${{cur}}"))
     ;;
   agent)
-    COMPREPLY=($(compgen -W "${{agent_subs}}" -- "${{cur}}"))
+    if [[ ${{COMP_CWORD}} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${{agent_subs}}" -- "${{cur}}"))
+    elif [[ ${{sub}} == capabilities ]]; then
+      COMPREPLY=($(compgen -W "eval results compare explain recommend calibrate models --json --profile --simulate --local --remote --model --budget --yes --source --task-class --runs --history" -- "${{cur}}"))
+    elif [[ ${{sub}} == bundles ]]; then
+      COMPREPLY=($(compgen -W "list show status audit plan --profile" -- "${{cur}}"))
+    fi
+    ;;
+  skills)
+    if [[ ${{COMP_CWORD}} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${{skill_subs}}" -- "${{cur}}"))
+    else
+      COMPREPLY=($(compgen -W "${{skill_ids}}" -- "${{cur}}"))
+    fi
+    ;;
+  mcp)
+    if [[ ${{COMP_CWORD}} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${{mcp_subs}}" -- "${{cur}}"))
+    else
+      COMPREPLY=($(compgen -W "${{mcp_ids}}" -- "${{cur}}"))
+    fi
     ;;
   shell)
     COMPREPLY=($(compgen -W "${{shell_subs}}" -- "${{cur}}"))
@@ -431,8 +575,53 @@ _dots_complete() {{
   completion)
     COMPREPLY=($(compgen -W "${{completion_subs}}" -- "${{cur}}"))
     ;;
+  install)
+    case "${{prev}}" in
+    --profile)
+      COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+      ;;
+    *)
+      if [[ ${{cur}} == -* ]]; then
+        COMPREPLY=($(compgen -W "--dry-run --yes --no-apply --profile --help" -- "${{cur}}"))
+      else
+        COMPREPLY=($(compgen -W "${{groups}} ${{selectors}}" -- "${{cur}}"))
+      fi
+      ;;
+    esac
+    ;;
+  upgrade)
+    case "${{prev}}" in
+    --profile)
+      COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+      ;;
+    *)
+      COMPREPLY=($(compgen -W "--dry-run --yes --profile --all --help" -- "${{cur}}"))
+      ;;
+    esac
+    ;;
   profile)
-    COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+    if [[ ${{COMP_CWORD}} -eq 2 ]]; then
+      COMPREPLY=($(compgen -W "${{profile_subs}} ${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+    elif [[ ${{sub}} == show || ${{sub}} == diff || ${{sub}} == apply || ${{sub}} == switch ]]; then
+      COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+    elif [[ ${{sub}} == mutate || ${{sub}} == plan ]]; then
+      case "${{prev}}" in
+      --profile)
+        COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+        ;;
+      *)
+        COMPREPLY=($(compgen -W "--profile --add --remove --add-package --remove-package --expected-hash --preserve-active --apply --dry-run --yes --json --help" -- "${{cur}}"))
+        ;;
+      esac
+    elif [[ ${{sub}} == add || ${{sub}} == remove ]]; then
+      if [[ ${{cur}} == -* ]]; then
+        COMPREPLY=($(compgen -W "--profile --apply --dry-run --yes --help" -- "${{cur}}"))
+      else
+        COMPREPLY=($(compgen -W "${{groups}} ${{selectors}}" -- "${{cur}}"))
+      fi
+    else
+      COMPREPLY=($(compgen -W "${{profiles}} $(_dots_custom_profiles)" -- "${{cur}}"))
+    fi
     ;;
   restore)
     COMPREPLY=($(compgen -W "$(_dots_snapshots)" -- "${{cur}}"))

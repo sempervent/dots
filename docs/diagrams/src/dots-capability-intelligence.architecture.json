@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "DOTS capability intelligence",
+    "output": "docs/diagrams/dots-capability-intelligence.html",
+    "quality_profile": "reference",
+    "views": [
+      {
+        "id": "experiment",
+        "label": "Experiment",
+        "focus": ["registry", "experiment", "baseline", "treatment"],
+        "note": "A task from the eval registry is run once without the capability and once with it."
+      },
+      {
+        "id": "advice",
+        "label": "Advice",
+        "focus": ["evidence", "success", "efficiency", "reliability", "recommendation", "profile", "update"],
+        "note": "Paired evidence feeds an advisory recommendation. It does not edit the profile."
+      }
+    ]
+  },
+  "components": [
+    { "id": "registry", "type": "database", "label": "Eval registry", "sublabel": "tasks and scorers", "pos": [40, 160], "size": [150, 56] },
+    { "id": "experiment", "type": "backend", "label": "Experiment", "sublabel": "skill or MCP", "pos": [250, 160], "size": [150, 56] },
+    { "id": "baseline", "type": "backend", "label": "Baseline", "sublabel": "capability absent", "pos": [460, 80], "size": [160, 56] },
+    { "id": "treatment", "type": "backend", "label": "Treatment", "sublabel": "capability present", "pos": [460, 240], "size": [160, 56] },
+    { "id": "evidence", "type": "database", "label": "Paired evidence", "sublabel": "eval store", "pos": [680, 160], "size": [160, 56] },
+    { "id": "success", "type": "backend", "label": "Success", "sublabel": "Wilson interval", "pos": [900, 40], "size": [150, 56] },
+    { "id": "efficiency", "type": "backend", "label": "Efficiency", "sublabel": "tokens and latency", "pos": [900, 160], "size": [160, 56] },
+    { "id": "reliability", "type": "backend", "label": "Reliability", "sublabel": "observed events", "pos": [900, 280], "size": [150, 56] },
+    { "id": "recommendation", "type": "security", "label": "Recommendation", "sublabel": "policy", "pos": [1120, 160], "size": [160, 56] },
+    { "id": "profile", "type": "frontend", "label": "Profile advice", "sublabel": "read only", "pos": [1340, 80], "size": [150, 56] },
+    { "id": "update", "type": "frontend", "label": "Update advice", "sublabel": "does not apply", "pos": [1340, 240], "size": [160, 56] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Capability intelligence", "wraps": ["registry", "experiment", "baseline", "treatment", "evidence", "success", "efficiency", "reliability", "recommendation", "profile", "update"], "pad": 18 }
+  ],
+  "connections": [
+    { "id": "reg-exp", "from": "registry", "to": "experiment" },
+    { "id": "exp-base", "from": "experiment", "to": "baseline" },
+    { "id": "exp-treat", "from": "experiment", "to": "treatment" },
+    { "id": "base-ev", "from": "baseline", "to": "evidence" },
+    { "id": "treat-ev", "from": "treatment", "to": "evidence" },
+    { "id": "ev-ok", "from": "evidence", "to": "success" },
+    { "id": "ev-eff", "from": "evidence", "to": "efficiency" },
+    { "id": "ev-rel", "from": "evidence", "to": "reliability" },
+    { "id": "ok-rec", "from": "success", "to": "recommendation" },
+    { "id": "eff-rec", "from": "efficiency", "to": "recommendation" },
+    { "id": "rel-rec", "from": "reliability", "to": "recommendation" },
+    { "id": "rec-profile", "from": "recommendation", "to": "profile", "label": "advisory" },
+    { "id": "rec-update", "from": "recommendation", "to": "update", "label": "advisory" }
+  ]
+}

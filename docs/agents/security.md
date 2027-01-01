@@ -12,6 +12,10 @@ dots agent run (safe)
   → trusted MCP allowlist only
 ```
 
+Safe mode admits an MCP server only when it is desired, curated, allowed for the client and mode, and free of shell, filesystem write, and remote write. A profile that desires a dangerous server does not put that server on the safe run. Interactive `dots mcp sync` may merge DOTS-owned entries into a client config; that config is not passed into a safe run.
+
+MCP server processes are a separate trust boundary. v1.14 does not wrap them in a new container runtime. See [mcp](mcp.md).
+
 `pi-sandbox` is part of the **trusted computing base**. Installing a Pi package
 executes code with your privileges; the extension cannot sandbox itself.
 Provenance: `configs/agents/pi-sandbox-provenance.toml`.
@@ -73,14 +77,26 @@ dots-expert        # billable_remote; no filesystem; no shell
 Interactive `pi` keeps the user’s full MCP configuration. Metadata:
 `configs/agents/mcp-trust.toml`.
 
+Capability experiments use a separate run-local MCP file. Treatment cannot
+admit a server that safe mode rejects, and a strong trial result does not
+relax sandbox, credential, or remote-write policy.
+
 ## Credentials
 
-| Process | OpenRouter key | LiteLLM master key |
-|---------|----------------|--------------------|
-| Pi / bash | **No** | **No** |
-| model-scout | Yes (catalog) | No |
-| dots-expert | No | Yes |
-| LiteLLM Compose | Yes | Yes |
+| Process | OpenRouter key | LiteLLM master key | Eval virtual key |
+|---------|----------------|--------------------|------------------|
+| Pi / bash | **No** | **No** | Only while a remote eval arm is running |
+| model-scout | Yes (catalog) | No | No |
+| dots-expert | No | Yes | No |
+| LiteLLM Compose | Yes | Yes | No |
+| Capability control process | No | Yes, to mint and revoke | Created, then revoked |
+
+The arm sandbox denies reads of that arm's `models.json`. The file is removed
+after the arm exits. Security-audit fixtures keep expected findings under
+`_hidden/`, which is stripped from the agent work directory. Seeded secrets
+are synthetic (`fixture-token-not-a-real-secret`). Draw Things stays out of
+observed experiments: its CLI writes through a process boundary DOTS cannot
+prove is confined to the arm directory. Safe mode is unchanged.
 
 Pi does **not** receive a full parent `os.environ.copy()`.
 
@@ -109,6 +125,8 @@ dots agent discard RUN_ID
 | Sandbox escape | Out of scope (OS/kernel) |
 | MCP server compromise | Trust metadata; minimal servers |
 | Unsafe extension compromise | Provenance review; TCB disclosure |
+| Capability-eval prompt or secret retention | Evidence stores metadata only; failures are classified and redacted |
+| Paid capability eval without consent | Requires `--remote`, `--model`, `--budget`, and confirmation |
 | Primary checkout corruption | Worktree isolation; explicit apply |
 | Policy self-modification | Live policy outside agent-writable paths |
 

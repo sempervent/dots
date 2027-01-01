@@ -1,28 +1,34 @@
+-- nvim-treesitter main (Neovim >= 0.12).
+-- Parser installation happens in Lazy's build step, not on every startup.
+-- Upstream build command is :TSUpdate. The install().wait() call is the
+-- supported synchronous bootstrap for the languages DOTS highlights.
+
+local languages = {
+  "bash",
+  "lua",
+  "vim",
+  "vimdoc",
+  "markdown",
+  "markdown_inline",
+  "python",
+  "javascript",
+  "typescript",
+  "json",
+  "toml",
+  "yaml",
+  "go",
+  "rust",
+}
+
 return {
   {
     "nvim-treesitter/nvim-treesitter",
     lazy = false,
     branch = "main",
     build = function()
-      local ok, ts = pcall(require, "nvim-treesitter")
-      if ok then
-        ts.install({
-          "bash",
-          "lua",
-          "vim",
-          "vimdoc",
-          "markdown",
-          "markdown_inline",
-          "python",
-          "javascript",
-          "typescript",
-          "json",
-          "toml",
-          "yaml",
-          "go",
-          "rust",
-        })
-      end
+      vim.cmd("TSUpdate")
+      local ts = require("nvim-treesitter")
+      ts.install(languages):wait(300000)
     end,
     config = function()
       require("nvim-treesitter").setup({})

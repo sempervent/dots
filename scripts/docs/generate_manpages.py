@@ -226,10 +226,15 @@ def generate() -> dict[str, str]:
         name = str(c.get("name") or "")
         if name in {
             "setup",
+            "tui",
+            "install",
+            "upgrade",
+            "profile",
             "packages",
             "components",
             "models",
             "lsp",
+            "nvim",
             "backup",
             "status",
             "check",
@@ -237,6 +242,8 @@ def generate() -> dict[str, str]:
             "completion",
             "help",
             "agent",
+            "skills",
+            "mcp",
         }:
             out[f"dots-{name}.1"] = write_subcommand_1(name, c, ver)
     return out

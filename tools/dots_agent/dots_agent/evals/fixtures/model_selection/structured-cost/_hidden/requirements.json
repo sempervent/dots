@@ -1,0 +1,7 @@
+{
+  "requires_tools": false,
+  "requires_structured_output": true,
+  "context_tokens": 8000,
+  "quality_floor": "capable",
+  "max_cost_usd": 0.2
+}

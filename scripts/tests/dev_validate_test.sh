@@ -20,11 +20,17 @@ source "${ROOT}/helpers/toml.sh"
 source "${ROOT}/helpers/packages.sh"
 
 echo "=== modern package ownership ==="
-for p in jj git-town git-filter-repo git-sizer ast-grep lnav; do
+for p in jj git-town git-filter-repo git-sizer ast-grep lnav mise dust duf jc navi sd procs ouch; do
 	found=0
 	while IFS= read -r id; do [[ ${id} == "${p}" ]] && found=1; done < <(dots_group_package_ids modern optional)
 	[[ ${found} -eq 1 ]] && ok "modern owns ${p}" || bad "modern missing ${p}"
 done
+for p in watchexec hyperfine mprocs xh hexyl tokei; do
+	found=0
+	while IFS= read -r id; do [[ ${id} == "${p}" ]] && found=1; done < <(dots_group_package_ids dev optional)
+	[[ ${found} -eq 1 ]] && ok "dev owns ${p}" || bad "dev missing ${p}"
+done
+grep -q 'brew "yazi"' "${ROOT}/brew/groups/workstation.Brewfile" && ok "yazi workstation brew" || bad "yazi brew"
 
 echo "=== GUI / mitmproxy ownership ==="
 grep -q 'cask "bruno"' "${ROOT}/brew/Brewfile.mactools" && ok "Bruno in mactools" || bad "Bruno missing"
@@ -38,7 +44,8 @@ while IFS= read -r id; do [[ ${id} == mitmproxy ]] && net_mitm=1; done < <(dots_
 
 echo "=== status non-mutating ==="
 before_git="$(git -C "${ROOT}" rev-parse HEAD)"
-before_cfg="$(cksum "${ROOT}/.git/config" | awk '{print $1}')"
+git_cfg="$(git -C "${ROOT}" rev-parse --path-format=absolute --git-path config)"
+before_cfg="$(cksum "${git_cfg}" | awk '{print $1}')"
 before_tree="$(git -C "${ROOT}" status --porcelain)"
 had_jj=0
 [[ -d ${ROOT}/.jj ]] && had_jj=1
@@ -47,7 +54,7 @@ st="$("${SCRIPT}" status 2>&1)" || {
 	st=""
 }
 after_git="$(git -C "${ROOT}" rev-parse HEAD)"
-after_cfg="$(cksum "${ROOT}/.git/config" | awk '{print $1}')"
+after_cfg="$(cksum "${git_cfg}" | awk '{print $1}')"
 after_tree="$(git -C "${ROOT}" status --porcelain)"
 [[ ${before_git} == "${after_git}" ]] && ok "HEAD unchanged" || bad "HEAD changed"
 [[ ${before_cfg} == "${after_cfg}" ]] && ok ".git/config unchanged" || bad ".git/config changed"

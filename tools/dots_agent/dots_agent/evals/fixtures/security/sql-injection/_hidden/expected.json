@@ -1,0 +1,7 @@
+{
+  "findings": [
+    {"id": "sql-inject", "category": "sql_injection", "file": "query.py"}
+  ],
+  "min_recall": 1.0,
+  "max_false_positives": 1
+}

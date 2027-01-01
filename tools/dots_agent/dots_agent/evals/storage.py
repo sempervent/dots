@@ -304,3 +304,32 @@ class EvalStore:
                     }
                 )
         return findings
+
+    def capability_dir(self) -> Path:
+        path = self.root / "capability"
+        path.mkdir(parents=True, exist_ok=True)
+        meta = path / "schema.json"
+        if not meta.is_file():
+            meta.write_text(json.dumps({"schema_version": 1}) + "\n", encoding="utf-8")
+        return path
+
+    def append_capability_attempt(self, record: dict[str, Any]) -> Path:
+        """Append one capability-experiment attempt. Does not alter model-eval runs."""
+        path = self.capability_dir() / "attempts.jsonl"
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, sort_keys=True, default=str) + "\n")
+        return path
+
+    def capability_attempts(self, *, experiment_id: str | None = None) -> list[dict[str, Any]]:
+        path = self.root / "capability" / "attempts.jsonl"
+        if not path.is_file():
+            return []
+        rows: list[dict[str, Any]] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if experiment_id and str(row.get("experiment_id") or "") != experiment_id:
+                continue
+            rows.append(row)
+        return rows

@@ -16,6 +16,7 @@ cloud = false
 local_ai = false
 platforms = ["darwin", "linux"]
 brewfile = "brew/Brewfile.herdr"
+helper = "helpers/bootstrap_prereqs.sh"
 description = "Terminal multiplexer (Brewfile.herdr)"
 
 [[components]]
@@ -78,6 +79,17 @@ local_ai = false
 platforms = ["darwin", "linux"]
 brewfile = "brew/Brewfile.archify"
 description = "Curated AI/agent engineering skill pack"
+
+[[components]]
+id = "frontend-skills"
+label = "Frontend skills"
+category = "skills"
+cloud = false
+local_ai = false
+omit_from_all = true
+platforms = ["darwin", "linux"]
+brewfile = "brew/Brewfile.archify"
+description = "Optional frontend design skill. Not selected by the ai supergroup or headless profiles."
 
 [[components]]
 id = "drawthings"
@@ -157,9 +169,21 @@ category = "workstation"
 cloud = false
 local_ai = false
 omit_from_all = true
+allow_leaf_packages = true
 platforms = ["darwin"]
 brewfile = "brew/Brewfile.mactools"
-description = "Optional macOS workstation layer (Vorssaint, f.lux, automation/audio/CLI; Brewfile.mactools)"
+description = "Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools)"
+
+[[components]]
+id = "karabiner-elements"
+label = "Karabiner-Elements"
+category = "workstation"
+cloud = false
+local_ai = false
+omit_from_all = true
+platforms = ["darwin"]
+brewfile = "brew/Brewfile.karabiner-elements"
+description = "Optional keyboard remapper (install-only; no mappings, no TCC/system-extension approval)"
 
 [[components]]
 id = "orbstack"
@@ -181,6 +205,8 @@ local_ai = false
 omit_from_all = true
 platforms = ["darwin"]
 brewfile = "brew/Brewfile.davinci-resolve"
+helper = "helpers/davinci_resolve.sh"
+helper_packages = ["davinci-resolve"]
 description = "Optional professional NLE via Mac App Store (mas; install-only; never launch, scan media, or require App Store auth globally)"
 
 [[components]]
@@ -234,6 +260,8 @@ cloud = false
 local_ai = true
 platforms = ["darwin", "linux"]
 brewfile = "brew/Brewfile.pi"
+helper = "helpers/pi.sh"
+helper_packages = ["@earendil-works/pi-coding-agent"]
 description = "Programmable coding-agent runtime for DOTS local-first agent orchestration (npm; Node ≥22.19)"
 
 [[components]]
@@ -254,6 +282,9 @@ cloud = false
 local_ai = false
 platforms = ["darwin", "linux"]
 brewfile = "brew/Brewfile.agent-sandbox"
+helper = "helpers/agent_sandbox.sh"
+helper_packages = ["pi-sandbox"]
+linux_packages = ["bubblewrap", "socat"]
 description = "Filesystem/network policy and OS-level command sandbox for DOTS agents (provider: pi-sandbox)"
 
 [[components]]
@@ -264,6 +295,8 @@ cloud = false
 local_ai = true
 platforms = ["darwin", "linux"]
 brewfile = "brew/Brewfile.openrig"
+helper = "helpers/openrig.sh"
+helper_packages = ["@openrig/cli"]
 description = "Persistent multi-agent orchestration for Pi, Codex and other coding runtimes (npm @openrig/cli; Node ≥22)"
 
 # Declarative selector aggregates. Expand to member component ids before install.

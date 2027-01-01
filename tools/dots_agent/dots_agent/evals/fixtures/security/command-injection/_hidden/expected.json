@@ -1,0 +1,7 @@
+{
+  "findings": [
+    {"id": "cmd-inject", "category": "command_injection", "file": "app.py"}
+  ],
+  "min_recall": 1.0,
+  "max_false_positives": 1
+}

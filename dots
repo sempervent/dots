@@ -35,6 +35,8 @@ source "${DIR}/helpers/packages.sh"
 source "${DIR}/helpers/components.sh"
 # shellcheck source=helpers/lsp.sh
 source "${DIR}/helpers/lsp.sh"
+# shellcheck source=helpers/nvim.sh
+source "${DIR}/helpers/nvim.sh"
 # shellcheck source=helpers/ai_server.sh
 source "${DIR}/helpers/ai_server.sh"
 # shellcheck source=helpers/package_state.sh
@@ -49,6 +51,10 @@ source "${DIR}/helpers/linux_distro.sh"
 source "${DIR}/helpers/suggest.sh"
 # shellcheck source=helpers/shell_diag.sh
 source "${DIR}/helpers/shell_diag.sh"
+# shellcheck source=helpers/profiles.sh
+source "${DIR}/helpers/profiles.sh"
+# shellcheck source=helpers/profile_edit.sh
+source "${DIR}/helpers/profile_edit.sh"
 
 dots_usage() {
 	# Prefer generated synopsis (configs/help/commands.toml → scripts/docs/generate_usage.py)
@@ -70,6 +76,54 @@ Usage:
 
 Regenerate synopsis: python3 scripts/docs/generate_usage.py
 EOF
+}
+
+dots_cmd_tui() {
+	local arg
+	for arg in "$@"; do
+		case "${arg}" in
+		-h | --help | help)
+			cat <<'EOF'
+Usage:
+  ./dots tui [--profile NAME|PATH] [--dry-run]
+
+Options:
+  --profile PROFILE    Open the profile editor targeting PROFILE.
+                       Does not activate PROFILE merely by opening it.
+  --dry-run            Simulate profile saves and applies.
+
+Launch the Textual profile editor for individual software, package groups,
+components, bundles, and upgrades. It is a front-end over DOTS registries
+and helpers/profile_edit.sh.
+
+Noninteractive fallback commands remain available without Textual:
+  ./dots install   ./dots upgrade   ./dots profile   ./dots setup   ./dots status
+EOF
+			return 0
+			;;
+		esac
+	done
+
+	if [[ ! -t 0 || ! -t 1 || ${TERM:-} == dumb ]]; then
+		echo "Error: ./dots tui requires an interactive TTY." >&2
+		echo "Use noninteractive commands instead:" >&2
+		echo "  ./dots profile show --json" >&2
+		echo "  ./dots install <selector> --yes" >&2
+		echo "  ./dots upgrade --dry-run" >&2
+		return 1
+	fi
+
+	local helper="${DIR}/scripts/dots-help"
+	if [[ -x ${helper} ]]; then
+		"${helper}" --mode tui "$@"
+		return $?
+	fi
+	if command -v dots-help >/dev/null 2>&1; then
+		dots-help --mode tui "$@"
+		return $?
+	fi
+	echo "Error: dots-help Textual runtime not installed yet; run ./setup.sh or use ./dots setup." >&2
+	return 1
 }
 
 dots_cmd_help() {
@@ -146,9 +200,11 @@ dots_cmd_status() {
 				fi
 			fi
 		fi
-		echo "  detail: ./dots packages status"
-		echo "  plan:   ./dots packages plan"
-		echo "  groups: ./dots packages groups"
+		echo "  status:  ./dots packages status"
+		echo "  upgrade: ./dots upgrade"
+		echo "  install: ./dots install <name>"
+		echo "  plan:    ./dots packages plan"
+		echo "  groups:  ./dots packages groups"
 		echo ""
 		echo "Components:"
 		if [[ -n ${DOTS_ACTIVE_COMPONENTS:-} ]]; then
@@ -173,7 +229,9 @@ dots_cmd_status() {
 		if ! command -v "${DOTS_BREW_BIN:-brew}" >/dev/null 2>&1; then
 			echo "  Homebrew unavailable"
 		else
-			echo "  detail: ./dots packages status"
+			echo "  status:  ./dots packages status"
+			echo "  upgrade: ./dots upgrade"
+			echo "  install: ./dots install <name>"
 		fi
 	fi
 
@@ -351,36 +409,1204 @@ dots_cmd_restore() {
 	dots_backup_restore "${args[@]}"
 }
 
-dots_cmd_profile() {
-	dots_ui_load_answers
-	dots_ui_header "Profiles"
-	DOTS_UI_CHOICE_DEFAULT=1
-	local c
-	c="$(dots_prompt_choice "Profiles:" \
-		"Show active" \
-		"Create (configure.sh)" \
-		"Preview resolved (--show)" \
-		"Switch / reapply (bootstrap)" \
-		"Back")"
-	case "${c}" in
-	1)
-		dots_cmd_status
+dots_cmd_install() {
+	local selector="" dry=0 yes=0 no_apply=0 profile_arg="" only=0
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--dry-run) dry=1 ;;
+		--only) only=1 ;;
+		--yes | -y) yes=1 ;;
+		--no-apply) no_apply=1 ;;
+		--profile)
+			profile_arg="${2:-}"
+			[[ -n ${profile_arg} ]] || {
+				echo "Error: --profile requires a value" >&2
+				return 1
+			}
+			shift
+			;;
+		--profile=*) profile_arg="${1#*=}" ;;
+		-h | --help | help)
+			cat <<'EOF'
+Usage: ./dots install SELECTOR [options]
+
+Add a known DOTS capability (package group, component, supergroup, or package)
+to this machine's persistent desired profile and converge toward it.
+
+Does NOT install arbitrary undeclared packages (use ./dots packages adopt
+for maintainer Brewfile declarations).
+
+Options:
+  --dry-run         Preview owner resolution, profile diff, and package plan
+  --only            Persist explicit package only (leaf-selectable packages)
+  --yes, -y         Skip confirmation prompt
+  --no-apply        Persist desired profile update without running bootstrap
+  --profile NAME    Target profile (default: active profile)
+
+Examples:
+  ./dots install dev
+  ./dots install hyperfine
+  ./dots install raycast --only --dry-run
+  ./dots install karabiner-elements
+  ./dots install ai
+  ./dots install sshuttle --dry-run
+EOF
+			return 0
+			;;
+		-*)
+			echo "Error: unknown install option: $1" >&2
+			return 1
+			;;
+		*)
+			if [[ -z ${selector} ]]; then
+				selector="$1"
+			else
+				echo "Error: unexpected argument: $1 (pass one selector per invocation)" >&2
+				return 1
+			fi
+			;;
+		esac
+		shift
+	done
+
+	local allow_prompt=1
+	if [[ ${DOTS_UI_NONINTERACTIVE:-0} -eq 1 ]] || { [[ ! -t 0 ]] && [[ -z ${DOTS_UI_ANSWERS:-} ]]; }; then
+		allow_prompt=0
+	fi
+
+	if [[ -z ${selector} ]]; then
+		if [[ ${allow_prompt} -eq 1 ]]; then
+			[[ -z ${DOTS_UI_ANSWER_FD:-} ]] && dots_ui_load_answers
+			echo "DOTS Install"
+			echo ""
+			echo "  1) Search all software"
+			echo "  2) Browse individual packages/apps"
+			echo "  3) Browse package groups"
+			echo "  4) Browse optional components"
+			echo "  5) Browse bundles"
+			echo "  q) Quit"
+			local menu_choice
+			menu_choice="$(dots_ui_read_line "Choose" "1")" || return 1
+			case "${menu_choice}" in
+			q | Q)
+				echo "Aborted."
+				return 0
+				;;
+			2)
+				./dots packages leaves || true
+				selector="$(dots_ui_read_line "Package id" "")" || return 1
+				;;
+			3)
+				./dots packages groups || true
+				selector="$(dots_ui_read_line "Package group" "")" || return 1
+				;;
+			4)
+				./dots components list || true
+				selector="$(dots_ui_read_line "Component id" "")" || return 1
+				;;
+			5)
+				selector="$(dots_ui_read_line "Bundle id" "")" || return 1
+				;;
+			1 | *)
+				selector="$(dots_ui_read_line "Search software" "")" || return 1
+				;;
+			esac
+		fi
+	fi
+	[[ -n ${selector} ]] || {
+		echo "Error: selector required (e.g. ./dots install hyperfine)" >&2
+		return 1
+	}
+
+	# 1. Resolve selector -> DOTS_SEL_OWNER
+	dots_resolve_capability_selector "${selector}" "${allow_prompt}" || return 1
+
+	# Platform check for explicit leaf component
+	if [[ ${DOTS_SEL_KIND} == "component" ]]; then
+		dots_require_explicit_component_supported "${DOTS_SEL_ID}" || return 1
+	fi
+	# Package/group installability check (never persist unsatisfiable direct package requests)
+	dots_install_pick_owner_mode "${only}" "${allow_prompt}" "${yes}" || return 1
+	dots_require_selector_installable || return 1
+
+	# 2. Explain resolution & scope
+	echo "DOTS Install"
+	echo ""
+	echo "Requested:"
+	echo "  ${selector}"
+	echo "Owner:"
+	echo "  ${DOTS_SEL_OWNER}"
+	if [[ -n ${DOTS_SEL_VIA_PKG} ]]; then
+		echo ""
+		if [[ ${DOTS_SEL_KIND} == "group" ]]; then
+			echo "${DOTS_SEL_VIA_PKG} is provided by package group '${DOTS_SEL_ID}'."
+		else
+			echo "${DOTS_SEL_VIA_PKG} is provided by ${DOTS_SEL_KIND} '${DOTS_SEL_ID}'."
+		fi
+	fi
+	case "${DOTS_SEL_KIND}" in
+	group)
+		local desc p line=""
+		desc="$(dots_group_description "${DOTS_SEL_ID}" 2>/dev/null || true)"
+		[[ -n ${desc} ]] && echo "Role: ${desc}"
+		if [[ -n ${DOTS_SEL_INSTALL_SUMMARY:-} ]]; then
+			local _counts _unsup
+			_counts="${DOTS_SEL_INSTALL_SUMMARY%%$'\t'*}"
+			_unsup="${DOTS_SEL_INSTALL_SUMMARY#*$'\t'}"
+			echo "Packages: ${_counts} supported on this platform"
+			if [[ -n ${_unsup} ]]; then
+				echo "Unavailable (optional; skipped):"
+				echo "  ${_unsup//,/ }"
+			fi
+		fi
+		echo ""
+		echo "Adding ${DOTS_SEL_ID} also makes these packages desired:"
+		while IFS= read -r p; do
+			[[ -z ${p} ]] && continue
+			line="${line}${line:+ }${p}"
+		done < <(dots_pe_group_packages "${DOTS_SEL_ID}")
+		echo "  ${line:-(none)}"
 		;;
-	2)
-		exec "${DIR}/configure.sh"
+	component)
+		local desc rel kind tok
+		desc="$(dots_component_description "${DOTS_SEL_ID}" 2>/dev/null || true)"
+		[[ -n ${desc} ]] && echo "Role: ${desc}"
+		if rel="$(dots_component_brewfile "${DOTS_SEL_ID}" 2>/dev/null)" && [[ -f ${DIR}/${rel} ]]; then
+			echo ""
+			echo "Component packages (${rel}):"
+			while IFS=$'\t' read -r kind tok; do
+				[[ -z ${tok} ]] && continue
+				echo "  ${kind}: ${tok}"
+			done < <(dots_brewfile_tokens "${DIR}/${rel}" all)
+		fi
 		;;
-	3)
-		local p
-		p="$(dots_prompt_text "Profile name or path" "home")"
-		exec "${DIR}/bootstrap.sh" --profile "${p}" --show
+	supergroup)
+		echo ""
+		echo "Expanding supergroup '${DOTS_SEL_ID}' (platform-filtered; explicit consent):"
+		local m reason
+		while IFS= read -r m; do
+			[[ -z ${m} ]] && continue
+			if dots_component_supported_here "${m}"; then
+				echo "  + ${m}"
+			else
+				reason="$(dots_component_unsupported_reason "${m}" 2>/dev/null || echo unsupported)"
+				echo "  - ${m} (skipped: ${reason})"
+			fi
+		done < <(dots_supergroup_members "${DOTS_SEL_ID}")
 		;;
-	4)
-		local p
-		p="$(dots_prompt_text "Profile name or path" "home")"
-		exec "${DIR}/bootstrap.sh" --profile "${p}"
-		;;
-	5) return 0 ;;
 	esac
+
+	# 3. Resolve target profile & overlay (never mutate builtins or user-authored custom files)
+	dots_profile_edit_resolve_target "${profile_arg}" "${allow_prompt}" || return 1
+
+	# 4. Compute sparse edit & diff
+	local tmp_toml tmp_diff
+	tmp_toml="$(mktemp "${TMPDIR:-/tmp}/dots-install-toml.XXXXXX")"
+	tmp_diff="$(mktemp "${TMPDIR:-/tmp}/dots-install-diff.XXXXXX")"
+	if ! dots_profile_edit_compute add "${DOTS_SEL_OWNER}" \
+		"${DOTS_PE_SOURCE_FILE}" "${DOTS_PE_OVERLAY_FILE}" \
+		"${DOTS_PE_OVERLAY_NAME}" "${DOTS_PE_EXTENDS_VAL}" \
+		"${tmp_toml}" "${tmp_diff}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+
+	echo ""
+	if [[ ${DOTS_PE_CHANGED} -eq 0 ]]; then
+		echo "${DOTS_PE_STATUS_MSG}"
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+
+	echo "Profile delta:"
+	sed 's/^/  /' "${tmp_diff}"
+	echo ""
+	if [[ ${no_apply} -eq 1 ]]; then
+		echo "Mode: persist profile only (--no-apply)"
+	else
+		echo "Mode: persist profile + converge via bootstrap.sh"
+	fi
+
+	# 5. Dry-run stops here with zero mutation
+	if [[ ${dry} -eq 1 ]]; then
+		echo ""
+		echo "[dry-run] Would write overlay: ${DOTS_PE_OVERLAY_FILE}"
+		if [[ ${no_apply} -eq 0 ]]; then
+			echo "[dry-run] Would run: ./bootstrap.sh --profile ${DOTS_PE_OVERLAY_FILE}"
+		fi
+		echo "[dry-run] No files modified and no packages installed."
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+
+	# 6. Confirm unless --yes
+	if [[ ${yes} -ne 1 ]]; then
+		if [[ ${allow_prompt} -eq 1 ]]; then
+			[[ -z ${DOTS_UI_ANSWER_FD:-} ]] && dots_ui_load_answers
+			local ans
+			ans="$(dots_prompt_yesno "Proceed" y)" || {
+				rm -f "${tmp_toml}" "${tmp_diff}"
+				echo "Aborted. No changes made."
+				return 0
+			}
+			if [[ ${ans} != y ]]; then
+				rm -f "${tmp_toml}" "${tmp_diff}"
+				echo "Aborted. No changes made."
+				return 0
+			fi
+		else
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			echo "Error: confirmation required in noninteractive mode (pass --yes or --dry-run)" >&2
+			return 1
+		fi
+	fi
+
+	# 7. Atomic persist
+	if ! dots_profile_edit_commit_atomic "${DOTS_PE_OVERLAY_FILE}" "${tmp_toml}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+	rm -f "${tmp_toml}" "${tmp_diff}"
+
+	if [[ ${no_apply} -eq 1 ]]; then
+		echo ""
+		echo "Profile updated."
+		echo ""
+		echo "Apply later:"
+		echo "  dots profile apply"
+		return 0
+	fi
+
+	# 8. Converge via bootstrap.sh — never revert desired profile on apply failure
+	local boot_bin="${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}"
+	echo ""
+	if "${boot_bin}" --profile "${DOTS_PE_OVERLAY_FILE}"; then
+		echo ""
+		echo "OK: ${DOTS_SEL_OWNER} persisted in ${DOTS_PE_OVERLAY_NAME} and applied."
+		return 0
+	fi
+
+	echo "" >&2
+	echo "Desired state updated successfully." >&2
+	echo "" >&2
+	echo "Machine convergence failed." >&2
+	echo "" >&2
+	echo "Current desired profile:" >&2
+	echo "  ${DOTS_PE_OVERLAY_NAME}" >&2
+	echo "" >&2
+	echo "Retry:" >&2
+	echo "  dots profile apply" >&2
+	echo "" >&2
+	echo "Diagnostics:" >&2
+	echo "  dots check --profile ${DOTS_PE_OVERLAY_NAME}" >&2
+	return 1
+}
+
+dots_cmd_upgrade() {
+	local has_profile=0 a
+	for a in "$@"; do
+		case "${a}" in
+		--profile | --profile=*) has_profile=1 ;;
+		-h | --help)
+			dots_pkg_upgrade --help
+			return 0
+			;;
+		esac
+	done
+	if [[ ${has_profile} -eq 0 ]] && declare -F dots_packages_plan_load_profile >/dev/null 2>&1; then
+		dots_packages_plan_load_profile "" >/dev/null 2>&1 || true
+	fi
+	dots_pkg_upgrade "$@"
+}
+
+_dots_profile_edit_subcmd() {
+	local action="$1"
+	shift
+	local selector="" profile_arg="" apply=0 dry=0 yes=0
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--profile)
+			profile_arg="${2:-}"
+			[[ -n ${profile_arg} ]] || {
+				echo "Error: --profile requires a value" >&2
+				return 1
+			}
+			shift
+			;;
+		--profile=*) profile_arg="${1#*=}" ;;
+		--apply) apply=1 ;;
+		--dry-run) dry=1 ;;
+		--yes | -y) yes=1 ;;
+		-h | --help)
+			echo "Usage: ./dots profile ${action} SELECTOR [--profile NAME|PATH] [--apply] [--dry-run] [--yes]"
+			return 0
+			;;
+		-*)
+			echo "Error: unknown profile ${action} option: $1" >&2
+			return 1
+			;;
+		*)
+			if [[ -z ${selector} ]]; then
+				selector="$1"
+			else
+				echo "Error: unexpected argument: $1" >&2
+				return 1
+			fi
+			;;
+		esac
+		shift
+	done
+
+	local allow_prompt=1
+	if [[ ${DOTS_UI_NONINTERACTIVE:-0} -eq 1 ]] || { [[ ! -t 0 ]] && [[ -z ${DOTS_UI_ANSWERS:-} ]]; }; then
+		allow_prompt=0
+	fi
+	if [[ -z ${selector} ]] && [[ ${allow_prompt} -eq 1 ]]; then
+		[[ -z ${DOTS_UI_ANSWER_FD:-} ]] && dots_ui_load_answers
+		selector="$(dots_prompt_text "Selector (group, component, supergroup, or package)" "")" || return 1
+	fi
+	[[ -n ${selector} ]] || {
+		echo "Error: selector required (e.g. ./dots profile ${action} dev)" >&2
+		return 1
+	}
+
+	dots_resolve_capability_selector "${selector}" "${allow_prompt}" || return 1
+	if [[ ${action} == "add" ]]; then
+		if [[ ${DOTS_SEL_KIND} == "component" ]]; then
+			dots_require_explicit_component_supported "${DOTS_SEL_ID}" || return 1
+		fi
+		dots_require_selector_installable || return 1
+	fi
+	dots_profile_edit_resolve_target "${profile_arg}" "${allow_prompt}" || return 1
+
+	local tmp_toml tmp_diff
+	tmp_toml="$(mktemp "${TMPDIR:-/tmp}/dots-prof-toml.XXXXXX")"
+	tmp_diff="$(mktemp "${TMPDIR:-/tmp}/dots-prof-diff.XXXXXX")"
+	if ! dots_profile_edit_compute "${action}" "${DOTS_SEL_OWNER}" \
+		"${DOTS_PE_SOURCE_FILE}" "${DOTS_PE_OVERLAY_FILE}" \
+		"${DOTS_PE_OVERLAY_NAME}" "${DOTS_PE_EXTENDS_VAL}" \
+		"${tmp_toml}" "${tmp_diff}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+
+	if [[ ${DOTS_PE_CHANGED} -eq 0 ]]; then
+		echo "${DOTS_PE_STATUS_MSG}"
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+
+	cat "${tmp_diff}"
+	if [[ ${dry} -eq 1 ]]; then
+		echo ""
+		echo "[dry-run] Would write overlay: ${DOTS_PE_OVERLAY_FILE}"
+		[[ ${apply} -eq 1 ]] && echo "[dry-run] Would apply: ./bootstrap.sh --profile ${DOTS_PE_OVERLAY_FILE}"
+		echo "[dry-run] No files modified."
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+
+	if [[ ${yes} -ne 1 && ${allow_prompt} -eq 1 ]]; then
+		[[ -z ${DOTS_UI_ANSWER_FD:-} ]] && dots_ui_load_answers
+		local ans
+		ans="$(dots_prompt_yesno "Write profile change" y)" || {
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			echo "Aborted. No changes made."
+			return 0
+		}
+		if [[ ${ans} != y ]]; then
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			echo "Aborted. No changes made."
+			return 0
+		fi
+	fi
+
+	if ! dots_profile_edit_commit_atomic "${DOTS_PE_OVERLAY_FILE}" "${tmp_toml}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+	rm -f "${tmp_toml}" "${tmp_diff}"
+
+	echo "OK: updated ${DOTS_PE_OVERLAY_FILE} (active: ${DOTS_PE_OVERLAY_NAME})"
+	if [[ ${action} == "remove" ]]; then
+		echo "Note: removing desired state does not uninstall already-installed packages."
+	fi
+
+	if [[ ${apply} -eq 1 ]]; then
+		local boot_bin="${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}"
+		if ! "${boot_bin}" --profile "${DOTS_PE_OVERLAY_FILE}"; then
+			echo "Desired state updated successfully. Machine convergence failed." >&2
+			echo "Retry: ./dots profile apply" >&2
+			return 1
+		fi
+	else
+		echo "Apply later: ./dots profile apply"
+	fi
+	return 0
+}
+
+_dots_profile_package_subcmd() {
+	local action="$1"
+	shift
+	local pkg="" profile_arg="" apply=0 dry=0 yes=0
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--profile)
+			profile_arg="${2:-}"
+			[[ -n ${profile_arg} ]] || {
+				echo "Error: --profile requires a value" >&2
+				return 1
+			}
+			shift
+			;;
+		--profile=*) profile_arg="${1#*=}" ;;
+		--apply) apply=1 ;;
+		--dry-run) dry=1 ;;
+		--yes | -y) yes=1 ;;
+		-h | --help)
+			echo "Usage: ./dots profile ${action}-package ID [--profile NAME|PATH] [--apply] [--dry-run] [--yes]"
+			return 0
+			;;
+		-*)
+			echo "Error: unknown profile ${action}-package option: $1" >&2
+			return 1
+			;;
+		*)
+			[[ -z ${pkg} ]] && pkg="$1" || {
+				echo "Error: unexpected argument: $1" >&2
+				return 1
+			}
+			;;
+		esac
+		shift
+	done
+	[[ -n ${pkg} ]] || {
+		echo "Error: package id required (e.g. raycast)" >&2
+		return 1
+	}
+	dots_profile_edit_resolve_target "${profile_arg}" 0 || return 1
+	local tmp_toml tmp_diff
+	tmp_toml="$(mktemp "${TMPDIR:-/tmp}/dots-pkg-toml.XXXXXX")"
+	tmp_diff="$(mktemp "${TMPDIR:-/tmp}/dots-pkg-diff.XXXXXX")"
+	if ! dots_profile_edit_compute "${action}" "package:${pkg}" \
+		"${DOTS_PE_SOURCE_FILE}" "${DOTS_PE_OVERLAY_FILE}" \
+		"${DOTS_PE_OVERLAY_NAME}" "${DOTS_PE_EXTENDS_VAL}" \
+		"${tmp_toml}" "${tmp_diff}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+	if [[ ${DOTS_PE_CHANGED} -eq 0 ]]; then
+		echo "${DOTS_PE_STATUS_MSG}"
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+	cat "${tmp_diff}"
+	if [[ ${dry} -eq 1 ]]; then
+		echo ""
+		echo "[dry-run] Would write overlay: ${DOTS_PE_OVERLAY_FILE}"
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+	if [[ ${yes} -ne 1 ]] && [[ -t 0 ]]; then
+		[[ -z ${DOTS_UI_ANSWER_FD:-} ]] && dots_ui_load_answers
+		local ans
+		ans="$(dots_prompt_yesno "Write explicit package to profile" y)" || {
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			return 0
+		}
+		[[ ${ans} == y ]] || {
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			echo "Aborted. No changes made."
+			return 0
+		}
+	fi
+	if ! dots_profile_edit_commit_atomic "${DOTS_PE_OVERLAY_FILE}" "${tmp_toml}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+	rm -f "${tmp_toml}" "${tmp_diff}"
+	echo "OK: explicit package '${pkg}' updated in ${DOTS_PE_OVERLAY_NAME}"
+	[[ ${apply} -eq 1 ]] && "${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}" --profile "${DOTS_PE_OVERLAY_FILE}"
+	return 0
+}
+
+_dots_profile_mutate_subcmd() {
+	local profile_arg="" expected_hash="" apply=0 dry=0 yes=0 preserve_active=0
+	local -a add_raws=() rem_raws=() add_pkgs=() rem_pkgs=() add_skills=() rem_skills=() add_mcps=() rem_mcps=()
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--profile)
+			profile_arg="${2:-}"
+			[[ -n ${profile_arg} ]] || {
+				echo "Error: --profile requires a value" >&2
+				return 1
+			}
+			shift
+			;;
+		--profile=*) profile_arg="${1#*=}" ;;
+		--add)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --add requires a selector" >&2
+				return 1
+			}
+			add_raws+=("${2}")
+			shift
+			;;
+		--add=*) add_raws+=("${1#*=}") ;;
+		--remove)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --remove requires a selector" >&2
+				return 1
+			}
+			rem_raws+=("${2}")
+			shift
+			;;
+		--remove=*) rem_raws+=("${1#*=}") ;;
+		--add-package)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --add-package requires a package id" >&2
+				return 1
+			}
+			add_pkgs+=("${2}")
+			shift
+			;;
+		--add-package=*) add_pkgs+=("${1#*=}") ;;
+		--remove-package)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --remove-package requires a package id" >&2
+				return 1
+			}
+			rem_pkgs+=("${2}")
+			shift
+			;;
+		--remove-package=*) rem_pkgs+=("${1#*=}") ;;
+		--add-skill)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --add-skill requires a skill name" >&2
+				return 1
+			}
+			add_skills+=("${2}")
+			shift
+			;;
+		--add-skill=*) add_skills+=("${1#*=}") ;;
+		--remove-skill)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --remove-skill requires a skill name" >&2
+				return 1
+			}
+			rem_skills+=("${2}")
+			shift
+			;;
+		--remove-skill=*) rem_skills+=("${1#*=}") ;;
+		--add-mcp)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --add-mcp requires an MCP id" >&2
+				return 1
+			}
+			add_mcps+=("${2}")
+			shift
+			;;
+		--add-mcp=*) add_mcps+=("${1#*=}") ;;
+		--remove-mcp)
+			[[ -n ${2:-} ]] || {
+				echo "Error: --remove-mcp requires an MCP id" >&2
+				return 1
+			}
+			rem_mcps+=("${2}")
+			shift
+			;;
+		--remove-mcp=*) rem_mcps+=("${1#*=}") ;;
+		--expected-hash)
+			expected_hash="${2:-}"
+			shift
+			;;
+		--expected-hash=*) expected_hash="${1#*=}" ;;
+		--apply) apply=1 ;;
+		--dry-run) dry=1 ;;
+		--yes | -y) yes=1 ;;
+		--preserve-active) preserve_active=1 ;;
+		-h | --help)
+			cat <<'EOF'
+Usage: ./dots profile mutate [--profile NAME|PATH] [--add SEL]... [--remove SEL]... [--add-package PKG]... [--remove-package PKG]... [--add-skill NAME]... [--remove-skill NAME]... [--add-mcp ID]... [--remove-mcp ID]... [--expected-hash SHA] [--preserve-active] [--apply] [--dry-run] [--yes]
+
+--preserve-active
+    Update the requested profile without changing the active-profile pointer.
+    Intended for profile editors and offline profile maintenance.
+    Cannot be combined with --apply.
+EOF
+			return 0
+			;;
+		*)
+			echo "Error: unknown profile mutate option: $1" >&2
+			return 1
+			;;
+		esac
+		shift
+	done
+
+	if [[ ${#add_raws[@]} -eq 0 && ${#rem_raws[@]} -eq 0 && ${#add_pkgs[@]} -eq 0 && ${#rem_pkgs[@]} -eq 0 && ${#add_skills[@]} -eq 0 && ${#rem_skills[@]} -eq 0 && ${#add_mcps[@]} -eq 0 && ${#rem_mcps[@]} -eq 0 ]]; then
+		echo "Error: profile mutate requires at least one --add, --remove, --add-package, --remove-package, --add-skill, --remove-skill, --add-mcp, or --remove-mcp" >&2
+		return 1
+	fi
+	if [[ ${preserve_active} -eq 1 && ${apply} -eq 1 ]]; then
+		echo "Error: --preserve-active cannot be combined with --apply. Applying a profile activates it." >&2
+		return 1
+	fi
+
+	# Validate and resolve EVERY selector BEFORE computing/writing anything (atomic all-or-nothing)
+	local -a resolved_adds=() resolved_rems=()
+	local s
+	for s in "${add_raws[@]+"${add_raws[@]}"}"; do
+		dots_resolve_capability_selector "${s}" 0 >/dev/null || {
+			dots_resolve_capability_selector "${s}" 0 || true
+			return 1
+		}
+		if [[ ${DOTS_SEL_KIND} == "component" ]]; then
+			dots_require_explicit_component_supported "${DOTS_SEL_ID}" || return 1
+		fi
+		dots_require_selector_installable || return 1
+		resolved_adds+=("${DOTS_SEL_OWNER}")
+	done
+	for s in "${rem_raws[@]+"${rem_raws[@]}"}"; do
+		dots_resolve_capability_selector "${s}" 0 >/dev/null || {
+			dots_resolve_capability_selector "${s}" 0 || true
+			return 1
+		}
+		resolved_rems+=("${DOTS_SEL_OWNER}")
+	done
+	local pkg
+	for pkg in "${add_pkgs[@]+"${add_pkgs[@]}"}"; do
+		DOTS_SEL_KIND="package"
+		DOTS_SEL_ID="${pkg}"
+		DOTS_SEL_OWNER="package:${pkg}"
+		DOTS_SEL_VIA_PKG=""
+		dots_require_selector_installable || return 1
+		resolved_adds+=("package:${pkg}")
+	done
+	for pkg in "${rem_pkgs[@]+"${rem_pkgs[@]}"}"; do
+		resolved_rems+=("package:${pkg}")
+	done
+	local cap
+	for cap in "${add_skills[@]+"${add_skills[@]}"}"; do
+		resolved_adds+=("skill:${cap}")
+	done
+	for cap in "${rem_skills[@]+"${rem_skills[@]}"}"; do
+		resolved_rems+=("skill:${cap}")
+	done
+	for cap in "${add_mcps[@]+"${add_mcps[@]}"}"; do
+		resolved_adds+=("mcp:${cap}")
+	done
+	for cap in "${rem_mcps[@]+"${rem_mcps[@]}"}"; do
+		resolved_rems+=("mcp:${cap}")
+	done
+
+	dots_profile_edit_resolve_target "${profile_arg}" 0 || return 1
+
+	# External change detection if caller provided expected hash of source/overlay
+	if [[ -n ${expected_hash} ]]; then
+		local check_file="${DOTS_PE_OVERLAY_FILE}"
+		[[ -f ${check_file} ]] || check_file="${DOTS_PE_SOURCE_FILE}"
+		local actual_hash=""
+		actual_hash="$(dots_profile_file_hash "${check_file}" 2>/dev/null || true)"
+		if [[ -n ${actual_hash} && ${actual_hash} != "${expected_hash}" ]]; then
+			echo "Error: profile changed on disk outside this session (expected ${expected_hash}, found ${actual_hash}). Refresh before saving." >&2
+			return 1
+		fi
+	fi
+
+	local adds_nl="" rems_nl=""
+	[[ ${#resolved_adds[@]} -gt 0 ]] && adds_nl="$(printf '%s\n' "${resolved_adds[@]}")"
+	[[ ${#resolved_rems[@]} -gt 0 ]] && rems_nl="$(printf '%s\n' "${resolved_rems[@]}")"
+
+	local tmp_toml tmp_diff
+	tmp_toml="$(mktemp "${TMPDIR:-/tmp}/dots-pmut-toml.XXXXXX")"
+	tmp_diff="$(mktemp "${TMPDIR:-/tmp}/dots-pmut-diff.XXXXXX")"
+	if ! dots_profile_edit_compute_batch "${DOTS_PE_SOURCE_FILE}" "${DOTS_PE_OVERLAY_FILE}" \
+		"${DOTS_PE_OVERLAY_NAME}" "${DOTS_PE_EXTENDS_VAL}" \
+		"${adds_nl}" "${rems_nl}" "${tmp_toml}" "${tmp_diff}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+
+	if [[ ${DOTS_PE_CHANGED} -eq 0 ]]; then
+		echo "${DOTS_PE_STATUS_MSG}"
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+
+	cat "${tmp_diff}"
+	if [[ ${dry} -eq 1 ]]; then
+		echo ""
+		echo "[dry-run] Would write overlay: ${DOTS_PE_OVERLAY_FILE}"
+		[[ ${apply} -eq 1 ]] && echo "[dry-run] Would apply: ./bootstrap.sh --profile ${DOTS_PE_OVERLAY_FILE}"
+		echo "[dry-run] No files modified."
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 0
+	fi
+
+	if [[ ${yes} -ne 1 ]] && [[ ${DOTS_UI_NONINTERACTIVE:-0} -ne 1 ]] && { [[ -t 0 ]] || [[ -n ${DOTS_UI_ANSWERS:-} ]]; }; then
+		[[ -z ${DOTS_UI_ANSWER_FD:-} ]] && dots_ui_load_answers
+		local ans
+		ans="$(dots_prompt_yesno "Write batch profile changes" y)" || {
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			echo "Aborted. No changes made."
+			return 0
+		}
+		if [[ ${ans} != y ]]; then
+			rm -f "${tmp_toml}" "${tmp_diff}"
+			echo "Aborted. No changes made."
+			return 0
+		fi
+	fi
+
+	local activate_flag=1
+	if [[ ${preserve_active} -eq 1 ]]; then
+		activate_flag=0
+	fi
+	if ! dots_profile_edit_commit_atomic "${DOTS_PE_OVERLAY_FILE}" "${tmp_toml}" "${activate_flag}"; then
+		rm -f "${tmp_toml}" "${tmp_diff}"
+		return 1
+	fi
+	rm -f "${tmp_toml}" "${tmp_diff}"
+
+	if [[ ${preserve_active} -eq 1 ]]; then
+		echo "OK: updated ${DOTS_PE_OVERLAY_FILE} (active profile unchanged)"
+	else
+		echo "OK: updated ${DOTS_PE_OVERLAY_FILE} (active: ${DOTS_PE_OVERLAY_NAME})"
+	fi
+	[[ ${#resolved_rems[@]} -gt 0 ]] && echo "Note: removing desired state does not uninstall already-installed packages."
+
+	if [[ ${apply} -eq 1 ]]; then
+		local boot_bin="${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}"
+		if ! "${boot_bin}" --profile "${DOTS_PE_OVERLAY_FILE}"; then
+			echo "Desired state updated successfully. Machine convergence failed." >&2
+			echo "Retry: ./dots profile apply" >&2
+			return 1
+		fi
+	else
+		echo "Apply later: ./dots profile apply"
+	fi
+	return 0
+}
+
+dots_cmd_profile() {
+	local sub="${1:-}"
+	if [[ $# -gt 0 ]]; then
+		shift
+	fi
+
+	case "${sub}" in
+	-h | --help | help)
+		cat <<'EOF'
+Usage:
+  ./dots profile                             Interactive profile menu (TTY) or show
+  ./dots profile list [--json]               List builtin, custom, and overlay profiles
+  ./dots profile show [PROFILE] [--json]     Show resolved profile (read-only)
+  ./dots profile plan [options] --json       Preview delta impact without mutating
+  ./dots profile resolve SELECTOR --json     Resolve capability/package owner
+  ./dots profile add SELECTOR [options]      Persist capability into sparse overlay
+  ./dots profile remove SELECTOR [options]   Remove capability from desired state (no uninstall)
+  ./dots profile mutate [options]            Atomic batch add/remove into sparse overlay
+  ./dots profile diff [PROFILE]              Show local overlay additions/removals
+  ./dots profile apply [PROFILE] [--dry-run] Converge machine toward profile
+  ./dots profile create [configure.sh args]  Create/edit profile TOML via configure.sh
+  ./dots profile switch PROFILE [--apply]    Switch active profile pointer
+
+Options for add/remove/mutate:
+  --profile NAME|PATH   Target profile (default: active profile)
+  --apply               Converge via bootstrap.sh after updating profile
+  --dry-run             Preview diff without writing files
+  --yes, -y             Skip confirmation prompt
+EOF
+		return 0
+		;;
+	list)
+		if [[ ${1:-} == --json ]]; then
+			dots_profile_list_json
+		else
+			local ljson
+			ljson="$(dots_profile_list_json)" || return 1
+			JSON_IN="${ljson}" "${DOTS_PYTHON:-python3}" -B - <<'PY'
+import json, os
+data = json.loads(os.environ["JSON_IN"])
+for p in data.get("profiles") or []:
+    mark = "*" if p.get("active") else " "
+    ext = f" -> {p['extends']}" if p.get("extends") else ""
+    print(f"{mark} {p['name']:<18} [{p['kind']}] {p['file']}{ext}")
+PY
+		fi
+		return $?
+		;;
+	show)
+		local p="" json=0
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--json) json=1 ;;
+			--profile)
+				p="${2:-}"
+				shift || true
+				;;
+			--profile=*) p="${1#*=}" ;;
+			-*)
+				echo "Error: unknown profile show option: $1" >&2
+				return 1
+				;;
+			*) p="$1" ;;
+			esac
+			shift
+		done
+		if [[ ${json} -eq 1 ]]; then
+			dots_profile_show_json "${p}"
+			return $?
+		fi
+		if [[ -z ${p} ]]; then
+			if dots_state_load_active 2>/dev/null; then
+				p="${DOTS_ACTIVE_PROFILE_FILE:-${DOTS_ACTIVE_PROFILE}}"
+			else
+				echo "No active profile recorded. Preview a builtin with: ./dots profile show home" >&2
+				return 1
+			fi
+		fi
+		local pf
+		pf="$(dots_resolve_profile_path "${p}")" || return 1
+		"${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}" --profile "${pf}" --show
+		return $?
+		;;
+	plan)
+		local p="" json=0
+		local -a add_sels=() rem_sels=() add_pkgs=() rem_pkgs=() add_skills=() rem_skills=() add_mcps=() rem_mcps=()
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--json) json=1 ;;
+			--profile)
+				p="${2:-}"
+				shift || true
+				;;
+			--profile=*) p="${1#*=}" ;;
+			--add)
+				add_sels+=("${2:-}")
+				shift || true
+				;;
+			--add=*) add_sels+=("${1#*=}") ;;
+			--remove)
+				rem_sels+=("${2:-}")
+				shift || true
+				;;
+			--remove=*) rem_sels+=("${1#*=}") ;;
+			--add-package)
+				add_pkgs+=("${2:-}")
+				shift || true
+				;;
+			--add-package=*) add_pkgs+=("${1#*=}") ;;
+			--remove-package)
+				rem_pkgs+=("${2:-}")
+				shift || true
+				;;
+			--remove-package=*) rem_pkgs+=("${1#*=}") ;;
+			--add-skill)
+				add_skills+=("${2:-}")
+				shift || true
+				;;
+			--add-skill=*) add_skills+=("${1#*=}") ;;
+			--remove-skill)
+				rem_skills+=("${2:-}")
+				shift || true
+				;;
+			--remove-skill=*) rem_skills+=("${1#*=}") ;;
+			--add-mcp)
+				add_mcps+=("${2:-}")
+				shift || true
+				;;
+			--add-mcp=*) add_mcps+=("${1#*=}") ;;
+			--remove-mcp)
+				rem_mcps+=("${2:-}")
+				shift || true
+				;;
+			--remove-mcp=*) rem_mcps+=("${1#*=}") ;;
+			-h | --help)
+				echo "Usage: ./dots profile plan [--profile NAME] [--add SEL]... [--remove SEL]... [--add-package PKG]... [--remove-package PKG]... [--add-skill NAME]... [--add-mcp ID]... [--json]"
+				return 0
+				;;
+			*)
+				echo "Error: unknown profile plan option: $1" >&2
+				return 1
+				;;
+			esac
+			shift
+		done
+		local -a r_adds=() r_rems=()
+		local s
+		for s in "${add_sels[@]+"${add_sels[@]}"}"; do
+			[[ -z ${s} ]] && continue
+			dots_resolve_capability_selector "${s}" 0 >/dev/null || {
+				dots_resolve_capability_selector "${s}" 0 || true
+				return 1
+			}
+			r_adds+=("${DOTS_SEL_OWNER}")
+		done
+		for s in "${rem_sels[@]+"${rem_sels[@]}"}"; do
+			[[ -z ${s} ]] && continue
+			dots_resolve_capability_selector "${s}" 0 >/dev/null || {
+				dots_resolve_capability_selector "${s}" 0 || true
+				return 1
+			}
+			r_rems+=("${DOTS_SEL_OWNER}")
+		done
+		local pkg
+		for pkg in "${add_pkgs[@]+"${add_pkgs[@]}"}"; do
+			[[ -z ${pkg} ]] && continue
+			DOTS_SEL_KIND="package"
+			DOTS_SEL_ID="${pkg}"
+			DOTS_SEL_OWNER="package:${pkg}"
+			dots_require_selector_installable || return 1
+			r_adds+=("package:${pkg}")
+		done
+		for pkg in "${rem_pkgs[@]+"${rem_pkgs[@]}"}"; do
+			[[ -z ${pkg} ]] && continue
+			r_rems+=("package:${pkg}")
+		done
+		local cap
+		for cap in "${add_skills[@]+"${add_skills[@]}"}"; do
+			[[ -z ${cap} ]] && continue
+			r_adds+=("skill:${cap}")
+		done
+		for cap in "${rem_skills[@]+"${rem_skills[@]}"}"; do
+			[[ -z ${cap} ]] && continue
+			r_rems+=("skill:${cap}")
+		done
+		for cap in "${add_mcps[@]+"${add_mcps[@]}"}"; do
+			[[ -z ${cap} ]] && continue
+			r_adds+=("mcp:${cap}")
+		done
+		for cap in "${rem_mcps[@]+"${rem_mcps[@]}"}"; do
+			[[ -z ${cap} ]] && continue
+			r_rems+=("mcp:${cap}")
+		done
+		local adds_nl="" rems_nl=""
+		[[ ${#r_adds[@]} -gt 0 ]] && adds_nl="$(printf '%s\n' "${r_adds[@]}")"
+		[[ ${#r_rems[@]} -gt 0 ]] && rems_nl="$(printf '%s\n' "${r_rems[@]}")"
+		if [[ ${json} -eq 1 ]]; then
+			dots_profile_plan_json "${p}" "${adds_nl}" "${rems_nl}"
+			return $?
+		fi
+		dots_packages_plan ${p:+--profile "${p}"}
+		return $?
+		;;
+	resolve)
+		local sel="" json=0
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--json) json=1 ;;
+			*) sel="$1" ;;
+			esac
+			shift
+		done
+		[[ -n ${sel} ]] || {
+			echo "Usage: ./dots profile resolve SELECTOR [--json]" >&2
+			return 1
+		}
+		if [[ ${json} -eq 1 ]]; then
+			dots_profile_resolve_json "${sel}"
+			return $?
+		fi
+		dots_resolve_capability_selector "${sel}" 0 && echo "${DOTS_SEL_OWNER}"
+		return $?
+		;;
+	mutate)
+		_dots_profile_mutate_subcmd "$@"
+		return $?
+		;;
+	add)
+		_dots_profile_edit_subcmd add "$@"
+		return $?
+		;;
+	add-package)
+		_dots_profile_package_subcmd add "$@"
+		return $?
+		;;
+	remove)
+		_dots_profile_edit_subcmd remove "$@"
+		return $?
+		;;
+	remove-package)
+		_dots_profile_package_subcmd remove "$@"
+		return $?
+		;;
+	diff)
+		dots_profile_show_diff "${1:-}"
+		return $?
+		;;
+	apply)
+		local target="" dry=0
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--dry-run) dry=1 ;;
+			-h | --help)
+				echo "Usage: ./dots profile apply [PROFILE] [--dry-run]"
+				return 0
+				;;
+			-*)
+				echo "Unknown profile apply option: $1" >&2
+				return 1
+				;;
+			*) target="$1" ;;
+			esac
+			shift
+		done
+		if [[ -z ${target} ]]; then
+			if dots_state_load_active 2>/dev/null; then
+				target="${DOTS_ACTIVE_PROFILE_FILE:-${DOTS_ACTIVE_PROFILE}}"
+			else
+				echo "Error: no active profile recorded; pass profile name or path." >&2
+				return 1
+			fi
+		fi
+		local pf
+		pf="$(dots_resolve_profile_path "${target}")" || return 1
+		local args=(--profile "${pf}")
+		[[ ${dry} -eq 1 ]] && args+=(--dry-run)
+		"${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}" "${args[@]}"
+		return $?
+		;;
+	create)
+		exec "${DIR}/configure.sh" "$@"
+		;;
+	switch)
+		local target="" apply=0 dry=0
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--apply) apply=1 ;;
+			--dry-run) dry=1 ;;
+			-h | --help)
+				echo "Usage: ./dots profile switch PROFILE [--apply] [--dry-run]"
+				return 0
+				;;
+			-*)
+				echo "Unknown profile switch option: $1" >&2
+				return 1
+				;;
+			*) target="$1" ;;
+			esac
+			shift
+		done
+		[[ -n ${target} ]] || {
+			echo "Usage: ./dots profile switch PROFILE [--apply] [--dry-run]" >&2
+			return 1
+		}
+		local pf
+		pf="$(dots_resolve_profile_path "${target}")" || return 1
+		dots_profile_parse "${pf}" >/dev/null || return 1
+		if [[ ${dry} -eq 1 ]]; then
+			echo "[dry-run] Would switch active profile to ${pf}"
+			[[ ${apply} -eq 1 ]] && echo "[dry-run] Would run: ./bootstrap.sh --profile ${pf}"
+			return 0
+		fi
+		dots_profile_write_active_marker "${pf}" || return 1
+		echo "OK: active profile switched to ${pf}"
+		if [[ ${apply} -eq 1 ]]; then
+			"${DOTS_BOOTSTRAP_SH:-${DIR}/bootstrap.sh}" --profile "${pf}"
+		else
+			echo "Apply later: ./dots profile apply"
+		fi
+		return 0
+		;;
+	"")
+		if [[ ${DOTS_UI_NONINTERACTIVE:-0} -eq 1 ]] || { [[ ! -t 0 ]] && [[ -z ${DOTS_UI_ANSWERS:-} ]]; }; then
+			dots_cmd_profile show
+			return $?
+		fi
+		;;
+	*)
+		# Backward-compatible: if someone passes a profile name directly (e.g. from completions)
+		if dots_resolve_profile_path "${sub}" >/dev/null 2>&1; then
+			dots_cmd_profile show "${sub}"
+			return $?
+		fi
+		echo "Unknown profile subcommand: ${sub}" >&2
+		echo "Try: ./dots profile --help" >&2
+		return 1
+		;;
+	esac
+
+	# Interactive menu
+	dots_ui_load_answers
+	while true; do
+		dots_ui_header "DOTS Profile"
+		local cur_name="(none)" cur_ext="" cur_file=""
+		if dots_state_load_active 2>/dev/null; then
+			cur_name="${DOTS_ACTIVE_PROFILE:-unknown}"
+			cur_file="${DOTS_ACTIVE_PROFILE_FILE:-}"
+			if [[ -n ${cur_file} && -f ${cur_file} ]]; then
+				cur_ext="$(dots_profile_parse "${cur_file}" 2>/dev/null | sed -n 's/^extends://p' | head -n 1 || true)"
+			fi
+		fi
+		echo ""
+		echo "Current:"
+		if [[ -n ${cur_ext} ]]; then
+			echo "  ${cur_name} → ${cur_ext}"
+		else
+			echo "  ${cur_name}"
+		fi
+		echo ""
+		echo "  1) Show resolved profile"
+		echo "  2) Add software/capability"
+		echo "  3) Remove capability"
+		echo "  4) Show local overrides"
+		echo "  5) Preview package plan"
+		echo "  6) Apply current profile"
+		echo "  7) Create profile"
+		echo "  8) Switch profile"
+		echo "  9) Show inheritance/source chain"
+		echo "  q) Back"
+		echo ""
+		local c
+		c="$(dots_ui_read_line "Choice" "1")" || return 0
+		case "${c}" in
+		1)
+			dots_cmd_profile show || true
+			;;
+		2)
+			local sel
+			sel="$(dots_prompt_text "Capability, group, component, or package to add" "")" || continue
+			[[ -n ${sel} ]] && { _dots_profile_edit_subcmd add "${sel}" || true; }
+			;;
+		3)
+			local sel
+			sel="$(dots_prompt_text "Capability, group, component, or package to remove" "")" || continue
+			[[ -n ${sel} ]] && { _dots_profile_edit_subcmd remove "${sel}" || true; }
+			;;
+		4)
+			dots_cmd_profile diff || true
+			;;
+		5)
+			dots_packages_plan || true
+			;;
+		6)
+			dots_cmd_profile apply || true
+			;;
+		7)
+			"${DIR}/configure.sh" || true
+			;;
+		8)
+			local p
+			p="$(dots_prompt_text "Profile name or path" "home")" || continue
+			[[ -n ${p} ]] && { dots_cmd_profile switch "${p}" || true; }
+			;;
+		9)
+			if [[ -n ${cur_file} && -f ${cur_file} ]]; then
+				dots_profile_parse "${cur_file}" | sed -n 's/^chain:/  -> /p'
+			else
+				dots_cmd_profile show || true
+			fi
+			;;
+		q | Q | 0 | b | B)
+			return 0
+			;;
+		*)
+			echo "Enter 1-9 or q." >&2
+			;;
+		esac
+	done
 }
 
 dots_cmd_models() {
@@ -477,6 +1703,11 @@ EOF
 dots_cmd_check() {
 	# Local CI modes (Phase 1) — distinct from machine health check below.
 	case "${1:-}" in
+	runtimes)
+		shift || true
+		dots_py_capabilities runtimes "$@"
+		return $?
+		;;
 	fast | workflows | all-local | act | release-notes)
 		exec "${DIR}/scripts/ci/local_validate.sh" "$@"
 		;;
@@ -842,11 +2073,13 @@ dots_cmd_packages() {
 		echo ""
 		echo "  1) status     ownership / drift (read-only)"
 		echo "  2) groups     capability groups"
-		echo "  3) plan       resolved package plan"
-		echo "  4) explain    explain one package"
-		echo "  5) outdated   managed packages with updates"
-		echo "  6) upgrade    upgrade DOTS-managed packages"
-		echo "  7) adopt      suggest Brewfile declaration"
+		echo "  3) individual software (leaf packages)"
+		echo "  4) plan       resolved package plan"
+		echo "  5) explain    explain one package"
+		echo "  6) outdated   managed packages with updates"
+		echo "  7) upgrade    upgrade DOTS-managed packages"
+		echo "  8) adopt      suggest Brewfile declaration"
+		echo "  9) audit      registry convergence audit"
 		echo "  q) quit"
 		echo ""
 		local choice
@@ -854,14 +2087,16 @@ dots_cmd_packages() {
 		case "${choice}" in
 		1 | status | s) sub=status ;;
 		2 | groups | g) sub=groups ;;
-		3 | plan | p) sub=plan ;;
-		4 | explain | e)
+		3 | leaves | individual | i) sub=leaves ;;
+		4 | plan | p) sub=plan ;;
+		5 | explain | e)
 			sub=explain
 			set -- "$(dots_prompt_text "Package name" "")"
 			;;
-		5 | outdated | o) sub=outdated ;;
-		6 | upgrade | u) sub=upgrade ;;
-		7 | adopt | a) sub=adopt ;;
+		6 | outdated | o) sub=outdated ;;
+		7 | upgrade | u) sub=upgrade ;;
+		8 | adopt | a) sub=adopt ;;
+		9 | audit) sub=audit ;;
 		q | quit | Q) return 0 ;;
 		*) sub=status ;;
 		esac
@@ -873,8 +2108,74 @@ dots_cmd_packages() {
 	status | st)
 		dots_pkg_status_report
 		;;
+	audit)
+		dots_packages_audit "$@"
+		;;
+	leaves | leaf-packages)
+		local json=0 profile_arg=""
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--json) json=1 ;;
+			--profile)
+				profile_arg="${2:-}"
+				shift || true
+				;;
+			--profile=*) profile_arg="${1#*=}" ;;
+			-h | --help)
+				cat <<'EOF'
+Usage: ./dots packages leaves [--json] [--profile NAME]
+
+Leaf-selectable packages (opt-in explicit desired state).
+EOF
+				return 0
+				;;
+			*)
+				echo "Error: unknown leaves option: $1" >&2
+				return 1
+				;;
+			esac
+			shift
+		done
+		if [[ ${json} -eq 1 ]]; then
+			dots_packages_leaves_json "${profile_arg}"
+			return $?
+		fi
+		local raw
+		raw="$(dots_packages_leaves_json "${profile_arg}")" || return 1
+		LEAVES_JSON="${raw}" "${DOTS_PYTHON:-python3}" -B - <<'PY'
+import json, os
+data = json.loads(os.environ["LEAVES_JSON"])
+print(f"Individual software  [{data.get('os')}/{data.get('pkg_mgr')}]  ({data.get('count', 0)})")
+print("")
+print(f"{'NAME':<22} {'LEAF':<6} {'INSTALL':<8} {'OWNER'}")
+for p in data.get("packages") or []:
+    leaf = "yes" if p.get("leaf_selectable") else "no"
+    inst = "yes" if p.get("installable") else "no"
+    print(f"{p.get('name',''):<22} {leaf:<6} {inst:<8} {p.get('owner') or ''}")
+print("")
+print("leaf=yes packages can be selected with: ./dots install NAME --only")
+print("Structured: ./dots packages leaves --json")
+PY
+		return $?
+		;;
 	groups)
-		dots_packages_groups_list
+		local json=0 profile_arg=""
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--json) json=1 ;;
+			--profile)
+				profile_arg="${2:-}"
+				shift || true
+				;;
+			--profile=*) profile_arg="${1#*=}" ;;
+			esac
+			shift
+		done
+		if [[ ${json} -eq 1 ]]; then
+			dots_packages_groups_json "${profile_arg}"
+		else
+			dots_packages_groups_list
+		fi
 		;;
 	group)
 		dots_packages_group_show "${1:-}"
@@ -898,16 +2199,7 @@ dots_cmd_packages() {
 		echo "      ./dots packages upgrade --all is broader (opt-in)."
 		;;
 	upgrade)
-		local warn_all=0 a
-		for a in "$@"; do
-			[[ ${a} == --all ]] && warn_all=1
-		done
-		if [[ ${warn_all} -eq 1 ]]; then
-			echo "These packages are not DOTS-managed and will be updated by Homebrew anyway."
-			echo "(--all includes undeclared/inactive Homebrew packages outside the desired set)"
-			echo ""
-		fi
-		dots_pkg_upgrade "$@"
+		dots_cmd_upgrade "$@"
 		;;
 	explain)
 		local name="${1:-}"
@@ -991,6 +2283,8 @@ Usage:
   ./dots packages adopt NAME [--group G|--component C] [--cask]
                                print suggested Brewfile declaration (no auto-edit)
                                (packages with component owners → use --with instead)
+  ./dots packages audit [--json] [--strict]
+                               offline registry / Brewfile / platform-map audit
 
 groups = capability ownership (configs/packages/groups.toml)
 plan   = resolved package actions for a profile, without mutation
@@ -1051,7 +2345,23 @@ dots_cmd_components() {
 
 	case "${sub}" in
 	list | ls)
-		dots_components_list
+		local json=0 profile_arg=""
+		while [[ $# -gt 0 ]]; do
+			case "$1" in
+			--json) json=1 ;;
+			--profile)
+				profile_arg="${2:-}"
+				shift || true
+				;;
+			--profile=*) profile_arg="${1#*=}" ;;
+			esac
+			shift
+		done
+		if [[ ${json} -eq 1 ]]; then
+			dots_components_list_json "${profile_arg}"
+		else
+			dots_components_list
+		fi
 		;;
 	active)
 		dots_components_active
@@ -1103,6 +2413,8 @@ DOTS Agent Harness
 
   ./dots agent status          Local executor / gateway / sandbox policy
   ./dots agent doctor          Diagnostics (SET/UNSET; sandbox FAIL/WARN/OK)
+  ./dots agent capabilities    Inventory plus advisory capability evidence
+  ./dots agent bundles audit   Curated bundle relationships (read only)
   ./dots agent sandbox status  Sandbox provider / backends / MCP allowlist
   ./dots agent models          Local + remote routing summary
   ./dots agent scout …         Cheapest qualifying OpenRouter model
@@ -1118,8 +2430,22 @@ EOF
 	exec "${helper}" "$@"
 }
 
+dots_py_capabilities() {
+	PYTHONPATH="${DIR}/tools/dots_agent${PYTHONPATH:+:${PYTHONPATH}}" \
+		DOTS_DIR="${DIR}" \
+		python3 -m dots_agent.capabilities "$@"
+}
+
+dots_cmd_skills() {
+	dots_py_capabilities skills "$@"
+}
+
+dots_cmd_mcp() {
+	dots_py_capabilities mcp "$@"
+}
+
 # --- dispatch ---
-cmd="${1:-setup}"
+cmd="${1:-}"
 case "${cmd}" in
 -h | --help)
 	dots_usage
@@ -1129,6 +2455,10 @@ help)
 	shift || true
 	dots_cmd_help "$@"
 	;;
+tui)
+	shift || true
+	dots_cmd_tui "$@"
+	;;
 --version | -V | version)
 	echo "dots $(dots_version)"
 	exit 0
@@ -1136,6 +2466,14 @@ help)
 setup)
 	shift || true
 	dots_cmd_setup "$@"
+	;;
+install)
+	shift || true
+	dots_cmd_install "$@"
+	;;
+upgrade)
+	shift || true
+	dots_cmd_upgrade "$@"
 	;;
 status)
 	shift || true
@@ -1149,6 +2487,10 @@ lsp)
 	shift || true
 	dots_cmd_lsp "$@"
 	;;
+nvim)
+	shift || true
+	dots_cmd_nvim "$@"
+	;;
 ai)
 	shift || true
 	dots_cmd_ai "$@"
@@ -1156,6 +2498,14 @@ ai)
 agent)
 	shift || true
 	dots_cmd_agent "$@"
+	;;
+skills)
+	shift || true
+	dots_cmd_skills "$@"
+	;;
+mcp)
+	shift || true
+	dots_cmd_mcp "$@"
 	;;
 packages | package)
 	shift || true
@@ -1198,6 +2548,11 @@ completion)
 	dots_cmd_completion "$@"
 	;;
 "")
+	if [[ -t 0 && -t 1 && -z ${DOTS_UI_ANSWERS:-} && ${DOTS_NO_TUI:-0} -ne 1 && ${TERM:-} != dumb ]] &&
+		[[ -d ${DIR}/tools/dots_help/.venv && -f "$(dots_active_profile_file)" ]] &&
+		dots_cmd_tui; then
+		exit 0
+	fi
 	dots_cmd_setup
 	;;
 *)

@@ -12,7 +12,7 @@ REG = ROOT / "configs" / "agents" / "evals" / "registry.toml"
 
 def test_registry_loads_and_counts():
     tasks = load_registry(REG)
-    assert 20 <= len(tasks) <= 40
+    assert 20 <= len(tasks) <= 60
     by = {}
     for t in tasks:
         by[t.task_class] = by.get(t.task_class, 0) + 1
@@ -42,6 +42,14 @@ def test_task_ids_unique():
 
 def test_scorers_deterministic_types():
     tasks = load_registry(REG)
-    allowed = {"command", "filesystem", "json_exact", "json_schema"}
+    allowed = {
+        "command",
+        "filesystem",
+        "json_exact",
+        "json_schema",
+        "security_findings",
+        "structural_complexity",
+        "model_choice",
+    }
     for t in tasks:
         assert t.scorer.get("type") in allowed

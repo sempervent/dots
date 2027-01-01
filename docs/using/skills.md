@@ -100,11 +100,70 @@ No new component.
 Prefer `brewfile =` on the component (shared file allowed, e.g. Archify). Apply
 path is resolved by `dots_component_brewfile` — see [Extending](extending.md).
 
+## Lifecycle
+
+```bash
+./dots skills list
+./dots skills status
+./dots skills show NAME
+./dots skills find QUERY
+./dots skills audit
+./dots skills update NAME --plan
+./dots skills update NAME --yes
+./dots skills update NAME --reviewed --plan
+./dots skills update NAME --reviewed --yes
+./dots skills reconcile
+./dots skills reconcile --yes
+```
+
+`./scripts/update-skills.sh` remains a compatibility wrapper. Setup does not update installed skills.
+
+`--reviewed` checks out the pinned source ref into `~/.cache/dots/skill-sources`
+(or `DOTS_SKILL_CACHE`). One checkout is reused for every skill from that
+repo and ref. `--plan` shows the diff and does not replace the install.
+`--yes` applies only after validation and static review. A failed fetch,
+checkout, or review leaves the existing skill in place. `reconcile` reports
+`CURRENT`, `DRIFTED`, `UNVERIFIED`, `MISSING`, and `UPDATE_AVAILABLE` for
+desired skills. `reconcile --yes` updates those desired skills. It does not
+touch inactive installs. After a successful apply, state records
+`installed_ref` and the content hash of the bytes that were copied.
+
+Reviewed sources live in `[[skill_sources]]` with a pinned `ref`. Enabled remote
+skills must name one of those records. `magnus919/agent-skills` is pinned at
+`88e8841c278b24a3070773c76ea4d591b5e034ed` (MIT). `dkleptsov/skill-security-review`
+and `tt-a1i/archify` are pinned the same way. A reviewed ref is the desired
+revision. It is not a claim that the bytes already installed came from that
+commit. `installed_ref` stays empty unless the install recorded a ref. Drift
+is reported by `dots skills audit` and reconciled with
+`dots skills update NAME --plan`. The command does not replace installed
+skills while pinning the manifest.
+
+Profiles can add individual curated skills:
+
+```toml
+[skills]
+include = ["hf-cli"]
+exclude = []
+```
+
+Effective skills are the selected packs plus `include`, minus `exclude`. A skill selected by both a pack and `include` is desired once. Removing it from desired state leaves the installed files in place.
+
+The skills CLI requires Node `>=22.20.0` (`configs/runtime-requirements.toml`). DOTS checks that with fnm and does not install nvm.
+
 ## Updates
 
 ```bash
 ./scripts/update-skills.sh   # opt-in; not every setup
+./dots skills update NAME --candidate PATH --evaluate
 ```
+
+`--evaluate` reviews the staged candidate and, when the review is clean,
+compares it with the installed skill through the local model (`--local`, the
+default) or an explicit `--simulate` run. Simulation is labeled and is not a
+production update decision. A missing local model returns
+`EVALUATION_UNAVAILABLE`. The command does not replace the installed skill.
+`--yes` on the same command does not apply it either. Apply is a separate
+explicit update. See [Capability intelligence](../agents/capability-intelligence.md).
 
 Security review of installed skills is **advisory by default**. Set
 `DOTS_SKILLS_STRICT_REVIEW=1` to fail on findings (does not delete skills).

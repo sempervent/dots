@@ -94,6 +94,7 @@ nav:
       - Tools catalog: using/tools.md
       - Fuzzy completion: using/fuzzy-completion.md
       - DOTS Help (dots-help): using/dots-help.md
+      - Dynamic TUI (dots tui): using/tui.md
       - Extending: using/extending.md
   - Platforms:
       - Linux: platforms/linux.md
@@ -103,6 +104,9 @@ nav:
   - Agents and AI:
       - Agent harness: agents/harness.md
       - Architecture: agents/architecture.md
+      - Capabilities: agents/capabilities.md
+      - Capability intelligence: agents/capability-intelligence.md
+      - MCP: agents/mcp.md
       - Architecture diagrams: agents/diagrams.md
       - Security: agents/security.md
       - Model Scout: agents/model-scout.md

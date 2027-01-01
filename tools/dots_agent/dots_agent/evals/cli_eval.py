@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -90,15 +91,43 @@ def cmd_eval_run(args: Any) -> int:
         )
         runs = int(getattr(args, "runs", None) or cfg.eval_default_remote_runs)
 
-    # Mock oracle path for CI / default automated runs
-    solver_mode = str(getattr(args, "solver", "oracle") or "oracle")
-    if os.environ.get("DOTS_AGENT_LIVE_TEST") == "1" and remote:
+    # CI and tests stay on MockSolver. An explicit --local run uses Pi.
+    solver_name = getattr(args, "solver", None)
+    if solver_name is None:
+        solver_name = "pi" if use_local else "oracle"
+    if os.environ.get("DOTS_AGENT_LIVE_TEST") == "1" and remote and solver_name != "pi":
         print("REMOTE PAID EVAL requested via DOTS_AGENT_LIVE_TEST=1")
-        # Still use oracle unless a live solver is wired — Phase 3 keeps mock for safety
-        solver_mode = "oracle"
-        print("NOTE: live LLM solver not wired; using oracle fixture solver under budget gate")
+        solver_name = "oracle"
+        print("NOTE: remote live eval stays on the oracle solver unless --solver pi is set")
 
-    solver = MockSolver(mode=solver_mode)
+    if solver_name == "pi":
+        if not local.healthy:
+            print("Local capability evaluation unavailable.")
+            print()
+            print("Configured:")
+            print(f"  provider: {local.name}")
+            print(f"  endpoint: {local.base_url}")
+            print()
+            print("Reason:")
+            print(f"  {local.detail or 'provider unreachable'}")
+            print()
+            print("No remote call was attempted.")
+            return 2
+        from dots_agent.evals.pi_solver import PiEvalSolver
+        from dots_agent.pi_models import merge_local_provider, resolve_pi_selection
+
+        selection = resolve_pi_selection(local)
+        home = Path(tempfile.mkdtemp(prefix="dots-eval-home-"))
+        merge_local_provider(local, path=home / ".pi" / "agent" / "models.json")
+        solver = PiEvalSolver(
+            provider=str(selection.get("provider") or local.name),
+            model=str(selection.get("model") or ""),
+            home=home,
+            endpoint=selection.get("endpoint"),
+            require_sandbox=True,
+        )
+    else:
+        solver = MockSolver(mode=str(solver_name))
     # Mutation tasks require sandbox; for mock/oracle we treat sandbox as available
     # unless explicitly disabled (tests). Live mutation would check Phase 2.
     sandbox_ok = True

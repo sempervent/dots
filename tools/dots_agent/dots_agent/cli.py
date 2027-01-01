@@ -114,6 +114,15 @@ def cmd_status(_: argparse.Namespace) -> int:
         + " → ".join(a.value for a in ap.ladder)
     )
     print()
+    from dots_agent.capabilities.inventory import build_inventory
+
+    summary = build_inventory()["summary"]
+    print("Capabilities")
+    print(f"  skills desired   {summary['skills']['desired']}")
+    print(f"  skills installed {summary['skills']['installed']}")
+    print(f"  mcp desired      {summary['mcp']['desired']}")
+    print(f"  trust errors     {summary['trust']['errors']}")
+    print()
     print("Default runs use sandboxed safe mode. Bypass only with --unsafe-host.")
     return 0
 
@@ -125,6 +134,12 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     print()
     print("Sandbox / trust")
     for k, v in doctor_sandbox_checks():
+        print(f"{k:28} {v}")
+    print()
+    print("Capability registry")
+    from dots_agent.capabilities.inventory import doctor_lines
+
+    for k, v in doctor_lines():
         print(f"{k:28} {v}")
     print()
     print("OpenRig / teams")
@@ -797,6 +812,24 @@ def cmd_discard(args: argparse.Namespace) -> int:
     return 0 if result.get("ok") else 1
 
 
+def cmd_capabilities(args: argparse.Namespace) -> int:
+    from dots_agent.capabilities.cli import cmd_bundles, cmd_capabilities as render, cmd_intelligence
+
+    extra = [part for part in (getattr(args, "cap_args", None) or []) if part != "--"]
+    if extra and extra[0] == "bundles":
+        return cmd_bundles(extra[1:])
+    if extra and extra[0] in {"eval", "results", "compare", "explain", "recommend", "calibrate", "models"}:
+        return cmd_intelligence(extra)
+    return render(bool(getattr(args, "json", False)), getattr(args, "profile", "") or None)
+
+
+def cmd_bundles(args: argparse.Namespace) -> int:
+    from dots_agent.capabilities.cli import cmd_bundles as render
+
+    extra = [part for part in (getattr(args, "bundle_args", None) or []) if part != "--"]
+    return render(extra)
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     action = args.mcp_cmd
     if action == "status":
@@ -922,6 +955,14 @@ def build_parser() -> argparse.ArgumentParser:
     dc = sub.add_parser("discard", help="Remove worktree and agent branch")
     dc.add_argument("run_id")
 
+    cap = sub.add_parser("capabilities", help="Unified capability inventory and evidence")
+    cap.add_argument("--json", action="store_true")
+    cap.add_argument("--profile", default="", help="Profile to resolve; default is the active profile")
+    cap.add_argument("cap_args", nargs=argparse.REMAINDER, help="eval, results, compare, explain, recommend, calibrate, or models")
+
+    bundles = sub.add_parser("bundles", help="Curated capability bundle advisory")
+    bundles.add_argument("bundle_args", nargs=argparse.REMAINDER)
+
     mcp = sub.add_parser("mcp", help="Trusted MCP status / Inspector")
     mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)
     mcp_sub.add_parser("status", help="Show MCP trust allowlist")
@@ -944,7 +985,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev_run.add_argument("--budget", type=float, default=None)
     ev_run.add_argument("--task-class", default=None)
     ev_run.add_argument("--task", action="append", default=[])
-    ev_run.add_argument("--solver", default="oracle", choices=["oracle", "fail", "noop"])
+    ev_run.add_argument("--solver", default=None, choices=["oracle", "fail", "noop", "pi"])
     ev_run.add_argument("--preserve", action="store_true")
     ev_run.add_argument("--require-sandbox", action="store_true")
     ev_res = ev_sub.add_parser("results", help="Summarize stored eval results")
@@ -1108,6 +1149,8 @@ def main(argv: list[str] | None = None) -> int:
         "apply": cmd_apply,
         "discard": cmd_discard,
         "mcp": cmd_mcp,
+        "capabilities": cmd_capabilities,
+        "bundles": cmd_bundles,
         "eval": cmd_eval,
         "route": cmd_route,
         "team": cmd_team,

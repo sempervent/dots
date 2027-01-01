@@ -32,8 +32,10 @@ SCRIPTS=(
 	helpers/optional_components.sh
 	helpers/ui.sh
 	helpers/state.sh
+	helpers/profile_edit.sh
 	helpers/wizard.sh
 	helpers/lsp.sh
+	helpers/nvim.sh
 	helpers/cask_apps.sh
 	helpers/backup.sh
 	helpers/mactools.sh
@@ -63,6 +65,7 @@ SCRIPTS=(
 	scripts/tests/dots_wizard_test.sh
 	scripts/tests/dots_wizard_failure_test.sh
 	scripts/tests/lsp_toolchain_test.sh
+	scripts/tests/nvim_runtime_test.sh
 	scripts/tests/ai_server_test.sh
 	scripts/tests/ai_model_discovery_test.sh
 	scripts/tests/img_test.sh
@@ -75,6 +78,7 @@ SCRIPTS=(
 	scripts/tests/backup_test.sh
 	scripts/tests/skills_location_test.sh
 	scripts/tests/skills_desired_state_test.sh
+	scripts/tests/node_requirement_test.sh
 	scripts/tests/mactools_test.sh
 	scripts/tests/v171_creative_desktop_test.sh
 	scripts/tests/media_mactools_validate_test.sh
@@ -83,6 +87,9 @@ SCRIPTS=(
 	scripts/ci/media_validate.sh
 	scripts/tests/package_state_test.sh
 	scripts/tests/linux_distro_test.sh
+	scripts/tests/lifecycle_ux_test.sh
+	scripts/tests/tui_api_test.sh
+	scripts/tests/capability_truth_test.sh
 	scripts/mactools/export-configs.sh
 	scripts/mactools/import-configs.sh
 	scripts/mactools/docker-orbstack-audit.sh
@@ -109,8 +116,8 @@ shfmt -d -s \
 	helpers/packages.sh helpers/links.sh helpers/git_config.sh \
 	helpers/toml.sh helpers/bootstrap_prereqs.sh \
 	helpers/hardware.sh helpers/models.sh helpers/model_providers.sh \
-	helpers/ui.sh helpers/state.sh helpers/wizard.sh helpers/cask_apps.sh \
-	helpers/lsp.sh \
+	helpers/ui.sh helpers/state.sh helpers/profile_edit.sh helpers/wizard.sh helpers/cask_apps.sh \
+	helpers/lsp.sh helpers/nvim.sh \
 	helpers/backup.sh helpers/package_state.sh helpers/linux_distro.sh \
 	helpers/fnm.sh helpers/openrig.sh helpers/davinci_resolve.sh \
 	helpers/mactools.sh \
@@ -124,6 +131,7 @@ shfmt -d -s \
 	scripts/ci/test.sh \
 	scripts/ci/distro_smoke.sh \
 	scripts/ci/distro_smoke_inner.sh \
-	scripts/ci/macos_smoke.sh
+	scripts/ci/macos_smoke.sh \
+	scripts/tests/capability_truth_test.sh
 
 echo "OK: lint"

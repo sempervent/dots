@@ -116,6 +116,7 @@ dots_profile_parse() {
 	pyhome="$(mktemp -d "${TMPDIR:-/tmp}/dots-pyhome.XXXXXX")"
 	FILE="${file}" BUILTIN_DIR="${builtin_dir}" USER_DIR="$(dots_user_profile_dir)" \
 	DOTS_GROUPS_REGISTRY="${DOTS_GROUPS_REGISTRY:-}" \
+	DOTS_COMPONENTS_REGISTRY="${DOTS_COMPONENTS_REGISTRY:-}" \
 	HOME="${pyhome}" \
 	PYTHONDONTWRITEBYTECODE=1 \
 	PYTHONNOUSERSITE=1 \
@@ -128,14 +129,15 @@ file = Path(os.environ["FILE"]).resolve()
 builtin_dir = Path(os.environ["BUILTIN_DIR"]).resolve()
 user_dir = Path(os.environ.get("USER_DIR", "")).expanduser()
 
-ALLOWED_TOP = {"profile", "runtime", "packages", "components"}
+ALLOWED_TOP = {"profile", "runtime", "packages", "components", "skills", "mcp"}
 ALLOWED_PROFILE = {
     "name", "description", "extends", "with", "without", "packages",
     "open_apps", "include_all_optional",
 }
 ALLOWED_RUNTIME = {"multiplexer", "greeting", "prompt_stats", "auto_tmux"}
-ALLOWED_PACKAGES = {"add", "remove", "groups"}
+ALLOWED_PACKAGES = {"add", "remove", "groups", "include", "exclude"}
 ALLOWED_COMPONENTS = {"with", "without"}
+ALLOWED_NAMED = {"include", "exclude"}
 KNOWN_MUX = {"tmux", "herdr", "none"}
 
 # Load package group ids from registry (configs/packages/groups.toml).
@@ -158,7 +160,8 @@ if not KNOWN_GROUPS:
 # Load component + supergroup ids from registry (configs/components.toml)
 known_components = set()
 known_selectors = set()
-reg = builtin_dir.parent.parent / "components.toml"
+_comps_env = os.environ.get("DOTS_COMPONENTS_REGISTRY", "").strip()
+reg = Path(_comps_env) if _comps_env else (builtin_dir.parent.parent / "components.toml")
 if reg.is_file():
     try:
         rdata = tomllib.loads(reg.read_text(encoding="utf-8"))
@@ -191,6 +194,51 @@ def load_toml(path: Path) -> dict:
         fail("malformed TOML (%s): %s" % (path, exc))
 
 
+def registry_ids(path: Path, table: str, field: str) -> set:
+    if not path.is_file():
+        return set()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return set()
+    found = set()
+    for row in data.get(table) or []:
+        if isinstance(row, dict):
+            ident = str(row.get(field) or "").strip()
+            if ident:
+                found.add(ident)
+    return found
+
+
+def skill_ids() -> set:
+    return registry_ids(builtin_dir.parent.parent / "skills" / "manifest.toml", "skills", "name")
+
+
+def mcp_ids() -> set:
+    return registry_ids(builtin_dir.parent.parent / "agents" / "mcp-trust.toml", "mcp_servers", "id")
+
+
+def validate_named(data: dict, key: str, path: Path, known: set) -> None:
+    table = data.get(key) or {}
+    if table and not isinstance(table, dict):
+        fail("[%s] must be a table in %s" % (key, path))
+    for item_key in table:
+        if item_key not in ALLOWED_NAMED:
+            fail("unknown %s key '%s' in %s" % (key, item_key, path))
+    for field in ("include", "exclude"):
+        values = table.get(field)
+        if values is None:
+            continue
+        if not isinstance(values, list):
+            fail("%s.%s must be an array in %s" % (key, field, path))
+        if not known:
+            fail("%s registry unreadable while %s selects ids in %s" % (key, key, path))
+        for raw in values:
+            ident = str(raw).strip()
+            if ident and ident not in known:
+                fail("unknown %s id '%s' in %s" % (key, ident, path))
+
+
 def validate_keys(data: dict, path: Path) -> None:
     for k in data:
         if k not in ALLOWED_TOP:
@@ -220,6 +268,8 @@ def validate_keys(data: dict, path: Path) -> None:
     for k in comps:
         if k not in ALLOWED_COMPONENTS:
             fail("unknown components key '%s' in %s" % (k, path))
+    validate_named(data, "skills", path, skill_ids())
+    validate_named(data, "mcp", path, mcp_ids())
 
 
 def resolve_extends_path(extends: str, from_path: Path) -> Path:
@@ -284,6 +334,8 @@ desc = ""
 extends_leaf = ""
 include_all = False
 packages = []  # ordered unique
+pkg_include = []
+pkg_exclude_set = set()
 with_list = []
 without_set = set()
 open_apps = []
@@ -330,6 +382,14 @@ for path, data in chain:
             if g not in KNOWN_GROUPS:
                 fail("Unknown package group '%s' in %s" % (g, path))
         pkg_explicit = True
+    for p in list_str(pkg_tbl.get("include"), "packages.include", path):
+        if p not in pkg_include:
+            pkg_include.append(p)
+        pkg_exclude_set.discard(p)
+    for p in list_str(pkg_tbl.get("exclude"), "packages.exclude", path):
+        if p in pkg_include:
+            pkg_include = [x for x in pkg_include if x != p]
+        pkg_exclude_set.add(p)
 
     # components (ids or supergroup selectors; expansion happens in shell)
     for item in list_str(prof.get("with"), "profile.with", path):
@@ -413,6 +473,10 @@ for item in open_apps:
     print("open:%s" % item)
 for item in packages:
     print("pkg:%s" % item)
+for p in pkg_include:
+    print("pkginc:%s" % p)
+for p in sorted(pkg_exclude_set):
+    print("pkgexc:%s" % p)
 if pkg_explicit:
     print("pkg_explicit:1")
 if "multiplexer" in runtime and runtime.get("multiplexer") is not None:
@@ -426,6 +490,55 @@ if "auto_tmux" in runtime:
 PY
 	rm -rf "${pyhome}"
 	return "${rc}"
+}
+
+# Reject unknown, non-leaf, and platform-unsupported packages.include entries.
+dots_validate_profile_explicit_packages() {
+	[[ ${#PROFILE_PKG_INCLUDE[@]} -gt 0 ]] || return 0
+	if ! declare -F dots_require_python >/dev/null 2>&1; then
+		# shellcheck disable=SC1091
+		source "${DIR}/helpers/python_runtime.sh" || return 1
+	fi
+	dots_require_python 0 || return 1
+	local csv pyhome out rc=0
+	csv="$(
+		IFS=,
+		echo "${PROFILE_PKG_INCLUDE[*]}"
+	)"
+	pyhome="$(mktemp -d "${TMPDIR:-/tmp}/dots-pkginc.XXXXXX")"
+	out="$(
+		DOTS_DIR="${DIR}" \
+			EXPLICIT_CSV="${csv}" \
+			HOME="${pyhome}" \
+			PYTHONDONTWRITEBYTECODE=1 \
+			PYTHONNOUSERSITE=1 \
+			"${DOTS_PYTHON}" -B "${DIR}/helpers/package_truth.py" validate-explicit
+	)" || rc=$?
+	rm -rf "${pyhome}"
+	if [[ ${rc} -ne 0 ]]; then
+		EXPLICIT_JSON="${out}" "${DOTS_PYTHON}" -B - <<'PY' >&2 || true
+import json, os
+raw = os.environ.get("EXPLICIT_JSON") or ""
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError:
+    data = {}
+for err in data.get("errors") or []:
+    name = err.get("name") or "?"
+    reason = err.get("reason") or "invalid"
+    owner = err.get("owner") or ""
+    extra = err.get("leaf_reason") or err.get("unsupported_reason") or ""
+    msg = f"Error: packages.include '{name}' rejected ({reason})"
+    if owner:
+        msg += f"; owner {owner}"
+    if extra:
+        msg += f"; {extra}"
+    print(msg)
+PY
+		echo "Error: profile explicit package desired state is invalid" >&2
+		return 1
+	fi
+	return 0
 }
 
 # Fill PROFILE_* globals from path. Honors include_all_optional / builtin name "all".
@@ -443,6 +556,8 @@ dots_load_profile_file() {
 	PROFILE_WITHOUT_RAW=()
 	PROFILE_OPEN_APPS=()
 	PROFILE_PACKAGES=()
+	PROFILE_PKG_INCLUDE=()
+	PROFILE_PKG_EXCLUDE=()
 	PROFILE_RUNTIME_MULTIPLEXER=""
 	PROFILE_RUNTIME_GREETING=""
 	PROFILE_RUNTIME_PROMPT_STATS=""
@@ -476,6 +591,8 @@ dots_load_profile_file() {
 		without:*) PROFILE_WITHOUT+=("${line#without:}") ;;
 		open:*) PROFILE_OPEN_APPS+=("${line#open:}") ;;
 		pkg:*) PROFILE_PACKAGES+=("${line#pkg:}") ;;
+		pkginc:*) PROFILE_PKG_INCLUDE+=("${line#pkginc:}") ;;
+		pkgexc:*) PROFILE_PKG_EXCLUDE+=("${line#pkgexc:}") ;;
 		pkg_explicit:*) pkg_explicit=1 ;;
 		runtime.multiplexer:*) PROFILE_RUNTIME_MULTIPLEXER="${line#runtime.multiplexer:}" ;;
 		runtime.greeting:*) PROFILE_RUNTIME_GREETING="${line#runtime.greeting:}" ;;
@@ -564,6 +681,8 @@ PY
 			[[ -n ${_cid} ]] && PROFILE_WITHOUT+=("${_cid}")
 		done <<<"${_exp}"
 	fi
+
+	dots_validate_profile_explicit_packages || return 1
 
 	# Explicit leaf components in the profile must be supported here.
 	if [[ ${#PROFILE_WITH_RAW[@]} -gt 0 ]]; then

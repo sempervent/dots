@@ -28,6 +28,7 @@ run scripts/tests/multiplexer_nesting_test.sh
 run scripts/tests/stage0_prereqs_test.sh
 run scripts/tests/provider_mapping_test.sh
 run scripts/tests/lsp_toolchain_test.sh
+run scripts/tests/nvim_runtime_test.sh
 run scripts/tests/ai_server_test.sh
 run scripts/tests/ai_model_discovery_test.sh
 run scripts/tests/img_test.sh
@@ -89,6 +90,7 @@ run scripts/tests/prompt_contract_test.sh
 run scripts/tests/zsh_prompt_starship_test.sh
 run scripts/tests/backup_test.sh
 run scripts/tests/skills_location_test.sh
+run scripts/tests/node_requirement_test.sh
 run scripts/tests/skills_desired_state_test.sh
 run scripts/tests/mactools_test.sh
 run scripts/tests/v171_creative_desktop_test.sh
@@ -99,5 +101,20 @@ run scripts/tests/component_discovery_test.sh
 run scripts/tests/workstation_groups_test.sh
 run scripts/tests/package_groups_control_plane_test.sh
 run scripts/tests/linux_distro_test.sh
+run scripts/tests/network_hardware_validate_test.sh
+run scripts/tests/security_validate_test.sh
+run scripts/tests/dev_validate_test.sh
+run scripts/tests/infra_validate_test.sh
+run scripts/tests/containers_k8s_validate_test.sh
+run scripts/tests/v190_workstation_ergonomics_test.sh
+run scripts/tests/lifecycle_ux_test.sh
+run scripts/tests/tui_api_test.sh
+run scripts/tests/leaf_packages_test.sh
+run scripts/tests/explicit_native_test.sh
+run scripts/tests/capability_truth_test.sh
+
+echo ""
+echo "=== Registry convergence audit ==="
+./dots packages audit
 
 echo "OK: all CI tests passed"
