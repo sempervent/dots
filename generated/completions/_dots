@@ -84,6 +84,7 @@ _dots() {
     'fluidvoice:FluidVoice'
     'images:Images toolkit'
     'tex:TeX'
+    'pixi:Pixi'
     'mactools:macOS tools'
     'karabiner-elements:Karabiner-Elements'
     'orbstack:OrbStack'

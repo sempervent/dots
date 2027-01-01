@@ -56,6 +56,7 @@ run scripts/tests/runtime_precedence_test.sh
 run scripts/tests/dry_run_test.sh
 run scripts/tests/link_manifest_test.sh
 run scripts/tests/sqliterc_test.sh
+run scripts/tests/puritas_test.sh
 run scripts/tests/git_identity_test.sh
 run scripts/tests/provider_transition_test.sh
 run scripts/tests/bootstrap_test.sh

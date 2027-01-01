@@ -38,6 +38,19 @@ Backup of unmanaged collisions failed → apply **aborts** by design.
 
 See [Backup](../concepts/backup.md).
 
+## Interactive `python3` is not 3.14
+
+DOTS interactive shells prefer uv CPython 3.14 from
+`~/.local/share/dots/python/bin`. An activated project environment still wins.
+
+```bash
+./setup.sh --dry-run
+command -v python3
+python3 --version
+```
+
+See [Python](../using/python.md) and [PURITAS migration](../migration/puritas.md).
+
 ## sqlite3 errors on an existing database
 
 | Symptom | Checks |

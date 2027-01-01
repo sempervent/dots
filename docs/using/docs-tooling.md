@@ -28,7 +28,7 @@ when present but does **not** require it for baseline Markdown → HTML.
 | Mermaid CLI (`mmdc`) | Mermaid diagram rendering |
 | Pandoc | Document conversion |
 | Typst | Standalone technical publishing (PDF) |
-| TeX (`--with tex`) | TeXlive — complementary, not folded into `docs` |
+| TeX (`--with tex`) | Homebrew TeX Live — complementary, not folded into `docs`. MacTeX is not a DOTS install target |
 
 ## Diagnostics
 

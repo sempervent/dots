@@ -55,7 +55,7 @@ unset _zshrc_src
 
 # Oh My Zsh + third-party plugins {{{1
 [[ -f "${DOTS_DIR}/zsh/oh-my-zsh.zsh" ]] && source "${DOTS_DIR}/zsh/oh-my-zsh.zsh"
-# Re-assert brew → ~/.local/bin → rest, then fnm (Node wins over any local shims)
+# Re-assert VIRTUAL_ENV → uv 3.14 shims → brew → ~/.local/bin → rest, then fnm
 [[ -f "${DOTS_DIR}/shell/paths.sh" ]] && source "${DOTS_DIR}/shell/paths.sh"
 [[ -f "${DOTS_DIR}/zsh/fnm.zsh" ]] && source "${DOTS_DIR}/zsh/fnm.zsh"
 # 1}}}

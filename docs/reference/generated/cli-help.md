@@ -91,6 +91,7 @@ Selectors (--with / --without):
     fluidvoice   Local voice-to-text dictation app with optional AI enhancement
     images       Deterministic image toolkit (Magick, etc.)
     tex          Homebrew TeX Live (CLI)
+    pixi         Optional Pixi environment manager for scientific dependencies
     mactools     Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools)
     karabiner-elements Optional keyboard remapper (install-only; no mappings, no TCC/system-extension approval)
     orbstack     Optional Darwin Docker-compatible runtime (install-only; never auto-start or remove Docker Desktop)
@@ -156,6 +157,7 @@ Options:
                       fluidvoice   Local voice-to-text dictation app with optional AI enhancement
                       images       Deterministic image toolkit (Magick, etc.)
                       tex          Homebrew TeX Live (CLI)
+                      pixi         Optional Pixi environment manager for scientific dependencies
                       mactools     Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools)
                       karabiner-elements Optional keyboard remapper (install-only; no mappings, no TCC/system-extension approval)
                       orbstack     Optional Darwin Docker-compatible runtime (install-only; never auto-start or remove Docker Desktop)

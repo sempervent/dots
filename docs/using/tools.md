@@ -78,7 +78,8 @@ Authoritative inventories live in the generated references:
 | ripgrep | Fast search | core group | darwin, linux | https://github.com/BurntSushi/ripgrep |
 | bat | Syntax-aware `cat` | modern group | darwin, linux | https://github.com/sharkdp/bat |
 | zoxide | Smarter `cd` | modern group | darwin, linux | https://github.com/ajeetdsouza/zoxide |
-| uv | Python packaging / tooling | modern group | darwin, linux | https://github.com/astral-sh/uv |
+| uv | Python runtime, env, and CLI manager; interactive CPython 3.14 | modern group | darwin, linux | https://github.com/astral-sh/uv |
+| Pixi | Optional scientific environment manager | `--with pixi` | darwin, linux | https://pixi.sh |
 | jq | JSON CLI | core group | darwin, linux | https://jqlang.github.io/jq/ |
 | tmux | Terminal multiplexer (baseline) | core group / profiles | darwin, linux | https://github.com/tmux/tmux |
 | act | Run GitHub Actions locally | `dev` group | darwin, linux | https://github.com/nektos/act |
@@ -165,6 +166,10 @@ See [Containers](containers.md) and [Kubernetes](k8s.md).
 ## Developer workflow
 
 See [Developer workflow and inspection](developer-workflow.md).
+
+## Python
+
+See [Python](python.md) for uv, CPython 3.14, PATH order, and optional Pixi.
 
 ## Data / backup tooling
 

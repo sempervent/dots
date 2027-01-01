@@ -1,8 +1,10 @@
 # shellcheck shell=bash
 # helpers/python_runtime.sh — locate / provision Python ≥3.11 (stdlib tomllib)
 #
-# DOTS minimum supported Python is 3.11. Preferred provisioned version is 3.12+.
-# Does not replace system Python or change interactive PATH/aliases.
+# DOTS minimum supported Python is 3.11. Preferred provisioned version is 3.14.
+# Interactive user-space Python is uv CPython 3.14 (helpers/python_user.sh).
+# Does not replace Apple system Python or uninstall Homebrew python@* formulae.
+# EOL interpreters (3.9, 3.10) are never provisioned by default.
 #
 # Requires: DIR, DRY_RUN (optional)
 # Optional: dots_detect_linux_pkg_mgr from helpers/packages.sh
@@ -27,13 +29,16 @@ dots_find_python311() {
 	local c cand
 	# Prefer versioned Homebrew/opt paths, then versioned names, then python3.
 	for cand in \
+		"${HOME}/.local/share/dots/python/bin/python3.14" \
+		"${HOMEBREW_PREFIX:-/opt/homebrew}/opt/python@3.14/bin/python3.14" \
 		"${HOMEBREW_PREFIX:-/opt/homebrew}/opt/python@3.13/bin/python3.13" \
 		"${HOMEBREW_PREFIX:-/opt/homebrew}/opt/python@3.12/bin/python3.12" \
 		"${HOMEBREW_PREFIX:-/opt/homebrew}/opt/python@3.11/bin/python3.11" \
+		/usr/local/opt/python@3.14/bin/python3.14 \
 		/usr/local/opt/python@3.13/bin/python3.13 \
 		/usr/local/opt/python@3.12/bin/python3.12 \
 		/usr/local/opt/python@3.11/bin/python3.11 \
-		python3.13 python3.12 python3.11 python3; do
+		python3.14 python3.13 python3.12 python3.11 python3; do
 		c="$(command -v "${cand}" 2>/dev/null || true)"
 		[[ -z ${c} && -x ${cand} ]] && c="${cand}"
 		[[ -z ${c} ]] && continue
@@ -68,19 +73,20 @@ dots_provision_python311() {
 	fi
 
 	if command -v brew >/dev/null 2>&1; then
-		# Homebrew python@3.12 is the stable modern formula on current macOS/Linuxbrew.
-		if brew list --versions python@3.12 >/dev/null 2>&1 ||
-			brew list --versions python@3.11 >/dev/null 2>&1 ||
-			brew list --versions python@3.13 >/dev/null 2>&1; then
+		# Prefer 3.14. Leave already-installed Homebrew python@* formulae in place.
+		if brew list --versions python@3.14 >/dev/null 2>&1 ||
+			brew list --versions python@3.13 >/dev/null 2>&1 ||
+			brew list --versions python@3.12 >/dev/null 2>&1 ||
+			brew list --versions python@3.11 >/dev/null 2>&1; then
 			echo "OK: Homebrew Python ≥3.11 already installed"
 			return 0
 		fi
-		echo "brew install python@3.12"
-		if brew install python@3.12; then
+		echo "brew install python@3.14"
+		if brew install python@3.14; then
 			return 0
 		fi
-		echo "Warn: brew install python@3.12 failed; trying python@3.11" >&2
-		brew install python@3.11 || return 1
+		echo "Warn: brew install python@3.14 failed; trying python@3.13" >&2
+		brew install python@3.13 || brew install python@3.12 || brew install python@3.11 || return 1
 		return 0
 	fi
 

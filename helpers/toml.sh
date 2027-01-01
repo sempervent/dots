@@ -39,7 +39,7 @@ dots_require_python() {
 
 	if [[ ${soft} -eq 1 ]] || [[ ${DRY_RUN:-0} -eq 1 ]] || [[ ${SHOW_ONLY:-0} -eq 1 ]]; then
 		if command -v brew >/dev/null 2>&1; then
-			echo "Would provision Python 3.12 via Homebrew (brew install python@3.12)." >&2
+			echo "Would provision Python 3.14 via Homebrew (brew install python@3.14)." >&2
 		elif [[ "$(uname -s)" == "Linux" ]]; then
 			echo "Would provision Python >=3.11 via the platform package manager (python3.12 / python3.11)." >&2
 		else
