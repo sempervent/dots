@@ -51,7 +51,7 @@ logged, or written to the ledger.
 Remote capability evaluation does not give Pi the master key. The control
 process calls `POST /key/generate` with `key_type = llm_api`, a model
 allowlist, `max_budget`, and `duration` (30 minutes), then `POST /key/delete`
-when the run ends. The current gateway image is
-`ghcr.io/berriai/litellm:main-latest`. If key creation fails, evaluation
+when the run ends. The gateway image is pinned to
+`ghcr.io/berriai/litellm:v1.116.0` rather than the floating `main-latest` tag. If key creation fails, evaluation
 returns `REMOTE_CREDENTIAL_UNAVAILABLE` and does not fall back to the master
 key.

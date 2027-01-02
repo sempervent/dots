@@ -9,7 +9,7 @@ local models.
 | Need | Notes |
 |------|-------|
 | Supported OS | macOS (Darwin) or Linux (see [Linux](../platforms/linux.md)) |
-| `/bin/bash` | Bootstrap scripts are Bash |
+| Bash | Bootstrap can start with macOS `/bin/bash` 3.2. Repository tests and `./dots` require a modern Bash (Homebrew Bash on macOS). |
 | Network | Official installers (Homebrew / Stage 0) when needed |
 | Elevation | `sudo` when the OS package manager requires it |
 

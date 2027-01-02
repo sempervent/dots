@@ -9,13 +9,16 @@ Authority: `configs/bootstrap/profiles/*.toml`
 
 ## Built-in profiles
 
+The table below is checked against `configs/bootstrap/profiles/*.toml`. Prefer the
+[generated reference](../reference/generated/profiles.md) if the two ever diverge.
+
 | Profile | Package groups | Optional components | Multiplexer | GUI |
 |---------|----------------|---------------------|-------------|-----|
 | `base` | `core`, `modern` | none | tmux | minimal |
-| `home` | `core`…`gui` + `infra`/`media` + `dev`/`network`/`data`/`geo`/`security` | `ai` + herdr, skills, ai-skills, images, tex; FluidVoice excluded by default | herdr | yes |
-| `work` | `core`, `modern`, `workstation`, `dev`, `data`, `geo`, `security`, `gui` | **none** unless `--with` / custom | tmux | yes (font) |
-| `server` | `core`, `modern`, `server` | **Herdr** only (no AI providers) | tmux | no |
-| `all` | full workstation groups incl. `dev`/`security`/`network`/`data`/`geo` | all optional (`include_all_optional`; respects `omit_from_all`) | tmux | yes |
+| `home` | `core`, `modern`, `workstation`, `infra`, `media`, `gui`, `dev`, `docs`, `network`, `data`, `geo`, `security`, `containers`, `k8s`, `backup`, `hardware` | `ai` + herdr, skills, ai-skills, images, tex; FluidVoice excluded by default | herdr | yes |
+| `work` | `core`, `modern`, `workstation`, `dev`, `docs`, `data`, `geo`, `security`, `gui`, `infra`, `containers`, `k8s`, `network` | **none** unless `--with` / custom | tmux | yes (font) |
+| `server` | `core`, `modern`, `server`, `security`, `network`, `backup`, `hardware`, `containers` | **Herdr** only (no AI providers) | tmux | no |
+| `all` | `core`, `modern`, `workstation`, `infra`, `media`, `gui`, `dev`, `docs`, `security`, `network`, `data`, `geo`, `containers`, `k8s`, `backup`, `hardware` | all optional (`include_all_optional`; respects `omit_from_all`) | tmux | yes |
 
 ### `base`
 
@@ -32,8 +35,9 @@ members are omitted automatically.
 
 Conservative allowlist. **Do not** infer employer AI policy. Start with no AI
 clients. Cursor must not be included without approval. Package groups add
-`dev` / `data` / `geo` / `security` (install-only CLIs) plus `gui` (JetBrains Mono
-Nerd Font). `network` stays off unless a custom profile or `--packages` opts in.
+`dev` / `docs` / `data` / `geo` / `security` / `infra` / `containers` / `k8s` /
+`network` (install-only CLIs) plus `gui` (JetBrains Mono Nerd Font). Media,
+backup, and hardware remain opt-in.
 
 ### `server`
 

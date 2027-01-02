@@ -26,6 +26,7 @@ echo "=== generate --check ==="
 "${PY}" "${ROOT}/scripts/docs/generate_manpages.py" --check
 "${PY}" "${ROOT}/scripts/docs/generate_completions.py" --check
 "${PY}" "${ROOT}/scripts/docs/generate_reference.py" --check
+"${PY}" "${ROOT}/scripts/docs/check_profile_tables.py"
 
 echo "=== mkdocs build --strict ==="
 "${VENV}/bin/mkdocs" build --strict

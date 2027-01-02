@@ -5,6 +5,8 @@ Symptom-driven. Prefer read-only diagnosis (`--show`, `--dry-run`, `./dots statu
 
 **Shell won’t start or prompt/completion broke?** → [Recover broken shell](recover-broken-shell.md)
 
+**Agent CLI or tmux redraw is wrong?** → [Terminal and tmux rendering](terminal.md)
+
 ## Bootstrap / setup fails immediately
 
 | Symptom | Checks |
