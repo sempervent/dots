@@ -139,6 +139,7 @@ nav:
   - Troubleshooting:
       - Overview: troubleshooting/index.md
       - Recover broken shell: troubleshooting/recover-broken-shell.md
+      - Terminal and tmux rendering: troubleshooting/terminal.md
   - Migration Notes:
       - mise: migration/mise.md
       - OrbStack: migration/orbstack.md
