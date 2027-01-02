@@ -379,15 +379,26 @@ dots_backup_latest_id() {
 	basename "${d}"
 }
 
+dots_backup_id_safe() {
+	local id="$1"
+	[[ -n ${id} ]] || return 1
+	# Snapshot ids are directory names under the backup root only.
+	case "${id}" in
+	*/* | *\\* | *..* | .* | *\** | *\?* | *\[*) return 1 ;;
+	esac
+	return 0
+}
+
 dots_backup_resolve_id() {
 	local id="$1" root cand
 	root="$(dots_backup_root)"
-	[[ -n ${id} ]] || return 1
+	dots_backup_id_safe "${id}" || return 1
 	if [[ -d ${root}/${id} ]]; then
 		printf '%s\n' "${root}/${id}"
 		return 0
 	fi
-	# Prefix match
+	# Prefix match among direct children only. Quote the glob fragment so a
+	# crafted id cannot expand outside the backup root.
 	cand="$(find "${root}" -mindepth 1 -maxdepth 1 -type d -name "${id}*" -print 2>/dev/null | head -1 || true)"
 	if [[ -n ${cand} && -d ${cand} ]]; then
 		printf '%s\n' "${cand}"
@@ -477,7 +488,11 @@ dots_backup_restore() {
 		DRY_RUN="${prev_dry}"
 	fi
 
-	# Restore each entry
+	# Restore each entry.
+	# Directory entries are created as parents of captured files. Never rm -rf a
+	# directory during restore: snapshot trees include ancestor dirs such as
+	# `.config` when only `.config/nvim` was captured, and wiping the ancestor
+	# would destroy unrelated sibling configuration.
 	while IFS= read -r rel; do
 		[[ -z ${rel} ]] && continue
 		case "${rel}" in
@@ -492,13 +507,16 @@ dots_backup_restore() {
 			return 1
 		}
 		mkdir -p "$(dirname "${live}")"
-		rm -rf "${live}" 2>/dev/null || true
 		if [[ -L ${files}/${rel} ]]; then
+			rm -rf "${live}" 2>/dev/null || true
 			ln -s "$(readlink "${files}/${rel}")" "${live}"
 		elif [[ -d ${files}/${rel} ]]; then
+			if [[ -L ${live} || (-e ${live} && ! -d ${live}) ]]; then
+				rm -rf "${live}" 2>/dev/null || true
+			fi
 			mkdir -p "${live}"
-			cp -a "${files}/${rel}/." "${live}/"
 		elif [[ -f ${files}/${rel} ]]; then
+			rm -rf "${live}" 2>/dev/null || true
 			cp -p "${files}/${rel}" "${live}"
 		fi
 		echo "Restored: ${live}"

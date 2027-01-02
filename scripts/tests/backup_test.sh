@@ -96,6 +96,28 @@ else
 	bad "no pre-restore"
 fi
 
+echo "=== nested restore preserves sibling config ==="
+mkdir -p "${HOME}/.config/nvim" "${HOME}/.config/keepme"
+echo 'nvim-old' >"${HOME}/.config/nvim/init.lua"
+echo 'KEEPME' >"${HOME}/.config/keepme/important.txt"
+nid="$(dots_backup_create --name nested --reason test "${HOME}/.config/nvim" 2>/dev/null | tail -1)"
+echo 'nvim-new' >"${HOME}/.config/nvim/init.lua"
+dots_backup_restore "${nid}" --yes >/dev/null
+grep -q 'nvim-old' "${HOME}/.config/nvim/init.lua" && ok "nested nvim restored" || bad "nested nvim restore"
+[[ -f "${HOME}/.config/keepme/important.txt" ]] && grep -q 'KEEPME' "${HOME}/.config/keepme/important.txt" &&
+	ok "sibling ~/.config/keepme preserved" || bad "sibling ~/.config wiped"
+
+echo "=== snapshot id path traversal rejection ==="
+evil_outside="${TMP}/evil-snap"
+mkdir -p "${evil_outside}/files/tmp"
+echo pwned >"${evil_outside}/files/tmp/pwned"
+if dots_backup_restore "../../../../../evil-snap" --yes >/dev/null 2>&1; then
+	bad "restore accepted traversal snapshot id"
+else
+	ok "reject traversal snapshot id"
+fi
+[[ -f "${HOME}/tmp/pwned" ]] && bad "traversal restore wrote outside snapshot" || ok "no traversal write"
+
 echo "=== path traversal rejection ==="
 evil="$(dots_backup_root)/evil-snap"
 mkdir -p "${evil}/files"
