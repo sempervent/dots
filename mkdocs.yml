@@ -92,6 +92,7 @@ nav:
       - AI inference server: using/ai-server.md
       - Skills: using/skills.md
       - Tools catalog: using/tools.md
+      - Python: using/python.md
       - Fuzzy completion: using/fuzzy-completion.md
       - DOTS Help (dots-help): using/dots-help.md
       - Dynamic TUI (dots tui): using/tui.md
@@ -140,6 +141,7 @@ nav:
   - Migration Notes:
       - mise: migration/mise.md
       - OrbStack: migration/orbstack.md
+      - PURITAS: migration/puritas.md
   - FAQ: faq.md
   - GitHub stubs (repo paths):
       - ARCHITECTURE.md: ARCHITECTURE.md

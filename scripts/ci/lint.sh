@@ -26,6 +26,7 @@ SCRIPTS=(
 	helpers/components.sh
 	helpers/bootstrap_prereqs.sh
 	helpers/python_runtime.sh
+	helpers/python_user.sh
 	helpers/hardware.sh
 	helpers/models.sh
 	helpers/model_providers.sh
@@ -90,6 +91,8 @@ SCRIPTS=(
 	scripts/tests/lifecycle_ux_test.sh
 	scripts/tests/tui_api_test.sh
 	scripts/tests/capability_truth_test.sh
+	scripts/puritas_migrate.sh
+	scripts/tests/puritas_test.sh
 	scripts/mactools/export-configs.sh
 	scripts/mactools/import-configs.sh
 	scripts/mactools/docker-orbstack-audit.sh
@@ -119,7 +122,7 @@ shfmt -d -s \
 	helpers/ui.sh helpers/state.sh helpers/profile_edit.sh helpers/wizard.sh helpers/cask_apps.sh \
 	helpers/lsp.sh helpers/nvim.sh \
 	helpers/backup.sh helpers/package_state.sh helpers/linux_distro.sh \
-	helpers/fnm.sh helpers/openrig.sh helpers/davinci_resolve.sh \
+	helpers/fnm.sh helpers/python_user.sh helpers/openrig.sh helpers/davinci_resolve.sh \
 	helpers/mactools.sh \
 	shell/runtime.sh shell/fnm.sh \
 	scripts/ci/media_validate.sh \

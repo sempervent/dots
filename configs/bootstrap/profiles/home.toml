@@ -24,7 +24,7 @@ packages = [
   "dev", "docs", "network", "data", "geo", "security",
   "containers", "k8s", "backup", "hardware",
 ]
-open_apps = ["iTerm", "Draw Things", "Cursor"]
+open_apps = ["iTerm", "Draw Things"]
 
 [runtime]
 multiplexer = "herdr"

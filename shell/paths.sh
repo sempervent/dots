@@ -3,14 +3,18 @@
 # Prefer $HOME over hardcoded user paths.
 #
 # Order (intentional):
-#   1. Homebrew bin/sbin — canonical hermes-agent, formulae, casks
-#   2. ~/.local/bin      — DOTS launchers (img, notify, *-mcp, agent-stats, …)
-#   3. remaining PATH entries (deduped)
-#   4. ~/scripts
-#   5. fnm (zsh/fnm.zsh) prepends active Node after this file
+#   0. active VIRTUAL_ENV/bin, when a project environment is already active
+#   1. ~/.local/share/dots/python/bin — uv CPython 3.14 interactive shims
+#   2. Homebrew bin/sbin — canonical hermes-agent, formulae, casks
+#   3. ~/.local/bin      — DOTS launchers (img, notify, *-mcp, agent-stats, …)
+#   4. remaining PATH entries (deduped)
+#   5. ~/scripts
+#   6. fnm (zsh/fnm.zsh) prepends active Node after this file
 #
 # Do NOT put ~/.local/bin ahead of Homebrew: Hermes git-install used to
 # symlink node/npm/hermes there and shadowed managed tools.
+# Project environments stay ahead of the DOTS Python shims so `python` inside
+# an activated venv or direnv layout continues to resolve to that project.
 
 # Homebrew: Apple Silicon / Intel macOS / Linuxbrew
 _dots_brew_prefix=""
@@ -29,6 +33,12 @@ if [ -n "${_dots_brew_prefix}" ] && [ -x "${_dots_brew_prefix}/bin/brew" ]; then
   eval "$("${_dots_brew_prefix}/bin/brew" shellenv)"
 fi
 
+_dots_py_shim="${HOME}/.local/share/dots/python/bin"
+_dots_venv_bin=""
+if [ -n "${VIRTUAL_ENV:-}" ] && [ -d "${VIRTUAL_ENV}/bin" ]; then
+  _dots_venv_bin="${VIRTUAL_ENV}/bin"
+fi
+
 # Rebuild ordered PATH. Zsh and Bash need different split/join (no SH_WORD_SPLIT in zsh).
 if [ -n "${ZSH_VERSION:-}" ]; then
   # shellcheck disable=SC2296,SC2206
@@ -37,18 +47,23 @@ if [ -n "${ZSH_VERSION:-}" ]; then
   for _dots_p in "${path[@]}"; do
     [ -z "${_dots_p}" ] && continue
     [ "${_dots_p}" = "${HOME}/.local/bin" ] && continue
+    [ "${_dots_p}" = "${_dots_py_shim}" ] && continue
+    [ -n "${_dots_venv_bin}" ] && [ "${_dots_p}" = "${_dots_venv_bin}" ] && continue
     if [ -n "${_dots_brew_prefix}" ]; then
       [ "${_dots_p}" = "${_dots_brew_prefix}/bin" ] && continue
       [ "${_dots_p}" = "${_dots_brew_prefix}/sbin" ] && continue
     fi
     _dots_rest+=("${_dots_p}")
   done
+  _dots_head=()
+  [ -n "${_dots_venv_bin}" ] && _dots_head+=("${_dots_venv_bin}")
+  [ -x "${_dots_py_shim}/python3" ] && _dots_head+=("${_dots_py_shim}")
   if [ -n "${_dots_brew_prefix}" ]; then
-    path=("${_dots_brew_prefix}/bin" "${_dots_brew_prefix}/sbin" "${HOME}/.local/bin" "${_dots_rest[@]}")
+    path=("${_dots_head[@]}" "${_dots_brew_prefix}/bin" "${_dots_brew_prefix}/sbin" "${HOME}/.local/bin" "${_dots_rest[@]}")
   else
-    path=("${HOME}/.local/bin" "${_dots_rest[@]}")
+    path=("${_dots_head[@]}" "${HOME}/.local/bin" "${_dots_rest[@]}")
   fi
-  unset _dots_rest _dots_p
+  unset _dots_rest _dots_p _dots_head
   # PATH stays synced with path via typeset -U path PATH (options.zsh) or export:
   export PATH
 else
@@ -73,6 +88,8 @@ else
     unset _dots_remove _dots_new _dots_oldifs _dots_p
   }
   _dots_path_remove "${HOME}/.local/bin"
+  _dots_path_remove "${_dots_py_shim}"
+  [ -n "${_dots_venv_bin}" ] && _dots_path_remove "${_dots_venv_bin}"
   if [ -n "${_dots_brew_prefix}" ]; then
     _dots_path_remove "${_dots_brew_prefix}/bin"
     _dots_path_remove "${_dots_brew_prefix}/sbin"
@@ -80,10 +97,16 @@ else
   else
     PATH="${HOME}/.local/bin${PATH:+:${PATH}}"
   fi
+  if [ -x "${_dots_py_shim}/python3" ]; then
+    PATH="${_dots_py_shim}:${PATH}"
+  fi
+  if [ -n "${_dots_venv_bin}" ]; then
+    PATH="${_dots_venv_bin}:${PATH}"
+  fi
   unset -f _dots_path_remove 2>/dev/null || true
   export PATH
 fi
-unset _dots_brew_prefix
+unset _dots_brew_prefix _dots_py_shim _dots_venv_bin
 
 # Append ~/scripts and JAVA_HOME/bin if missing (both shells)
 case ":${PATH}:" in

@@ -251,9 +251,11 @@ dots_stage0_python_present() {
 	done
 	# Absolute Homebrew paths
 	for c in \
+		/opt/homebrew/opt/python@3.14/bin/python3.14 \
 		/opt/homebrew/opt/python@3.13/bin/python3.13 \
 		/opt/homebrew/opt/python@3.12/bin/python3.12 \
 		/opt/homebrew/opt/python@3.11/bin/python3.11 \
+		/usr/local/opt/python@3.14/bin/python3.14 \
 		/usr/local/opt/python@3.12/bin/python3.12; do
 		[[ -x ${c} ]] || continue
 		if "${c}" -c 'import tomllib' 2>/dev/null; then
@@ -275,11 +277,11 @@ dots_ensure_supported_python() {
 
 	if [[ ${SHOW_ONLY:-0} -eq 1 ]] || [[ ${DRY_RUN:-0} -eq 1 ]]; then
 		if command -v brew >/dev/null 2>&1 || dots_find_brew >/dev/null 2>&1; then
-			echo "Would install Python 3.12 via Homebrew (brew install python@3.12)"
+			echo "Would install Python 3.14 via Homebrew (brew install python@3.14)"
 		elif [[ "$(uname -s)" == "Linux" ]]; then
 			echo "Would install Python >=3.11 via the platform package manager"
 		else
-			echo "Would install Python 3.12 after Homebrew is available"
+			echo "Would install Python 3.14 after Homebrew is available"
 		fi
 		return 0
 	fi
@@ -293,7 +295,7 @@ dots_ensure_supported_python() {
 	if declare -F dots_provision_python311 >/dev/null 2>&1; then
 		dots_provision_python311 "DOTS Stage 0 / tomllib" || return 1
 	elif command -v brew >/dev/null 2>&1; then
-		brew install python@3.12 || brew install python@3.11 || return 1
+		brew install python@3.14 || brew install python@3.13 || brew install python@3.12 || brew install python@3.11 || return 1
 	elif [[ "$(uname -s)" == "Linux" ]]; then
 		local mgr
 		mgr="$(dots_detect_linux_pkg_mgr 2>/dev/null || echo unknown)"
@@ -496,7 +498,7 @@ dots_stage0_report() {
 	if dots_stage0_python_present; then
 		echo "  Python >=3.11               present"
 	else
-		echo "  Python 3.12                 would install"
+		echo "  Python 3.14                 would install"
 	fi
 	local tools_missing=()
 	command -v curl >/dev/null 2>&1 || tools_missing+=(curl)

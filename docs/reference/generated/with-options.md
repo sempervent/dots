@@ -187,6 +187,18 @@ Homebrew TeX Live (CLI)
 - **formulae:** `texlive`
 - **activate:** `./dots setup --with tex`
 
+### `pixi`
+
+Optional Pixi environment manager for scientific dependencies
+
+- **label:** Pixi
+- **category:** dev
+- **platforms:** darwin, linux
+- **brewfile:** `brew/Brewfile.pixi`
+- **omit_from_all:** yes
+- **formulae:** `pixi`
+- **activate:** `./dots setup --with pixi`
+
 ### `mactools`
 
 Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools)

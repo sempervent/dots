@@ -49,7 +49,7 @@ DOTS apply **aborts** if it cannot back up unmanaged collisions — that is inte
 | Completions missing | compinit / bash-completion | `./dots completion status` · `./dots shell status` |
 | Wrong profile packages | Profile mismatch | `./bootstrap.sh --profile <name> --show` then `./setup.sh --dry-run` |
 
-`shell/paths.sh` rebuilds Homebrew and `~/.local/bin` on `PATH`. It does **not** create a `dots` executable.
+`shell/paths.sh` rebuilds an active project environment, the uv CPython 3.14 shims, Homebrew, and `~/.local/bin` on `PATH`. It does **not** create a `dots` executable.
 
 ## Minimal recovery shell
 

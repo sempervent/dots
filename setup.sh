@@ -56,6 +56,8 @@ source "${DIR}/helpers/cursor.sh"
 source "${DIR}/helpers/agent_router.sh"
 # shellcheck source=helpers/fnm.sh
 source "${DIR}/helpers/fnm.sh"
+# shellcheck source=helpers/python_user.sh
+source "${DIR}/helpers/python_user.sh"
 # shellcheck source=helpers/lsp.sh
 source "${DIR}/helpers/lsp.sh"
 # shellcheck source=helpers/ai_server.sh
@@ -567,6 +569,9 @@ fi
 
 # fnm default Node (after Brewfile so fnm exists)
 dots_setup_fnm_node
+
+# uv CPython 3.14 interactive shims (after modern group provides uv)
+dots_setup_user_python
 
 # Retire Hermes-owned ~/.local/bin shims that shadow fnm / brew hermes
 dots_path_hygiene

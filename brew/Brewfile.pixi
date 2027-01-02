@@ -1,0 +1,4 @@
+# Optional: ./setup.sh --with pixi
+# Pixi is an optional environment manager for complex scientific dependencies.
+# Default DOTS Python remains uv + CPython 3.14. DOTS never runs pixi install.
+brew "pixi"

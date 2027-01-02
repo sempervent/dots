@@ -163,6 +163,17 @@ brewfile = "brew/Brewfile.tex"
 description = "Homebrew TeX Live (CLI)"
 
 [[components]]
+id = "pixi"
+label = "Pixi"
+category = "dev"
+cloud = false
+local_ai = false
+omit_from_all = true
+platforms = ["darwin", "linux"]
+brewfile = "brew/Brewfile.pixi"
+description = "Optional Pixi environment manager for scientific dependencies"
+
+[[components]]
 id = "mactools"
 label = "macOS tools"
 category = "workstation"

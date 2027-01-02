@@ -25,6 +25,7 @@ Authoritative registry: `configs/components.toml`.
 | fluidvoice | FluidVoice | voice_ai | darwin | brew/Brewfile.fluidvoice | no | Local voice-to-text dictation app with optional AI enhancement |
 | images | Images toolkit | media | darwin, linux | brew/Brewfile.images | no | Deterministic image toolkit (Magick, etc.) |
 | tex | TeX | docs | darwin, linux | brew/Brewfile.tex | no | Homebrew TeX Live (CLI) |
+| pixi | Pixi | dev | darwin, linux | brew/Brewfile.pixi | yes | Optional Pixi environment manager for scientific dependencies |
 | mactools | macOS tools | workstation | darwin | brew/Brewfile.mactools | yes | Optional macOS workstation layer (Vorssaint, f.lux, automation/GUI apps; Brewfile.mactools) |
 | karabiner-elements | Karabiner-Elements | workstation | darwin | brew/Brewfile.karabiner-elements | yes | Optional keyboard remapper (install-only; no mappings, no TCC/system-extension approval) |
 | orbstack | OrbStack | containers | darwin | brew/Brewfile.orbstack | yes | Optional Darwin Docker-compatible runtime (install-only; never auto-start or remove Docker Desktop) |
