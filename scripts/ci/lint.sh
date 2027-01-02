@@ -42,6 +42,7 @@ SCRIPTS=(
 	helpers/terminal.sh
 	scripts/tests/terminal_diagnostics_test.sh
 	scripts/tests/terminal_harness_test.sh
+	scripts/tests/tmux_config_test.sh
 	helpers/mactools.sh
 	helpers/package_state.sh
 	helpers/linux_distro.sh

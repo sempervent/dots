@@ -65,3 +65,19 @@ DOTS_MULTIPLEXER=none DOTS_AUTO_TMUX=0 zsh -l
 ```
 
 Do not run isolated harness modes against the live default tmux socket.
+
+## Plugin-free diagnostic profile
+
+For interactive agent CLIs without TPM, continuum, or Catppuccin:
+
+```bash
+tmux -f "${DOTS_DIR:-$HOME/dots}/syms/tmux.plugin-free.conf" new-session
+```
+
+Passthrough remains off unless `~/.config/dots/tmux-passthrough` exists.
+Reload with prefix `r`. Full redraw is prefix `R`.
+
+T8 on the corrected configuration must keep `terminal-features` stable across
+repeated `source-file` loads. `source-file` alone does not prove that already
+attached clients renegotiated capabilities; start a fresh client when that
+matters.

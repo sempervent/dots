@@ -28,16 +28,11 @@ unset TMUX TMUX_PANE || true
 
 echo "=== isolated terminal harness ==="
 
-for mode in T0 T1 T2 T3 T4 T8; do
+for mode in T0 T1 T2 T3 T4 T5 T8; do
 	out="$("${ROOT}/dots" terminal test --mode "${mode}" 2>&1)" || true
 	echo "${out}" | grep -q "mode=${mode}" && ok "${mode} ran" || bad "${mode} missing header: ${out}"
 	if echo "${out}" | grep -q 'result=FAIL'; then
-		# T8 currently documents reload accumulation on unfixed configs.
-		if [[ ${mode} == T8 ]]; then
-			ok "${mode} recorded accumulation result"
-		else
-			bad "${mode} failed: ${out}"
-		fi
+		bad "${mode} failed: ${out}"
 	else
 		ok "${mode} not FAIL"
 	fi
@@ -45,11 +40,9 @@ for mode in T0 T1 T2 T3 T4 T8; do
 	echo "${out}" | grep -q 'socket=default' && bad "${mode} used default socket" || ok "${mode} not default socket"
 done
 
-# T8 must fail if a deliberately accumulating config is sourced. The candidate
-# master/plugin-free config is expected to be idempotent after the tmux fix PR;
-# on older configs this assertion documents the defect rather than hiding it.
 t8="$("${ROOT}/dots" terminal test --mode T8 2>&1)" || true
 echo "${t8}"
+echo "${t8}" | grep -q 'result=PASS' && ok "T8 idempotent after corrected config" || bad "T8 not idempotent: ${t8}"
 
 [[ ${HOME} == "${SAVED_TEST_HOME}" ]] && ok "harness restored HOME" || bad "harness leaked HOME=${HOME}"
 

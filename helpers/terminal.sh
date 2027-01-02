@@ -181,6 +181,10 @@ dots_terminal_isolated_guard() {
 
 dots_terminal_write_plugin_free_conf() {
 	local dest="$1"
+	if [[ -f ${DIR}/syms/tmux.plugin-free.conf ]]; then
+		cp "${DIR}/syms/tmux.plugin-free.conf" "${dest}"
+		return 0
+	fi
 	local src="${DIR}/syms/tmux.conf"
 	# Strip plugin/TPM/continuum/resurrect/battery/catppuccin loaders so isolated
 	# tests cannot restore operator sessions or mutate ~/.tmux/plugins.
