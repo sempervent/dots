@@ -122,10 +122,61 @@ done
 [[ ${found_block} -eq 1 ]] || echo "OK: no conda/mamba/pyenv initialize blocks in scanned rc files"
 
 echo
+echo "=== Stale Conda/Mamba variables ==="
+if [[ -n ${PIXI_PROJECT_ROOT:-} || -n ${PIXI_ENVIRONMENT_NAME:-} || ${CONDA_PREFIX:-} == *"/.pixi/"* ]]; then
+	echo "KEEP: Pixi environment variables are active"
+else
+	stale=0
+	for v in CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_EXE MAMBA_ROOT_PREFIX MAMBA_EXE; do
+		if [[ -n ${!v:-} ]]; then
+			echo "STALE: ${v} is set"
+			stale=1
+		fi
+	done
+	[[ ${stale} -eq 0 ]] && echo "OK: no stale Conda/Mamba variables in this process"
+	echo "NOTE: start a fresh shell after retirement; this script cannot unset the parent environment"
+fi
+
+echo
+echo "=== Project migration inventory (read-only) ==="
+for proj in \
+	fastApiProject gamehendge-ansible gaze god books/pythonProject \
+	semantics skeletons thisisacasino webpage-django whereivebeen; do
+	p="${HOME}/dev/${proj}"
+	if [[ -d ${p} ]]; then
+		pin=""
+		[[ -f ${p}/.python-version ]] && pin=" pin=$(tr -d '[:space:]' <"${p}/.python-version")"
+		markers=""
+		[[ -f ${p}/Pipfile ]] && markers="${markers} Pipfile"
+		[[ -f ${p}/pyproject.toml ]] && markers="${markers} pyproject.toml"
+		[[ -f ${p}/uv.lock ]] && markers="${markers} uv.lock"
+		eol=""
+		if [[ -n ${pin} ]]; then
+			case "${pin# pin=}" in
+			3.9 | 3.9.* | 3.10 | 3.10.*) eol=" EOL" ;;
+			esac
+		fi
+		echo "PROJECT: ${p}${pin}${markers}${eol}"
+	else
+		echo "MISSING: ${p}"
+	fi
+done
+if [[ -d ${HOME}/.local/share/virtualenvs/-x-v5uFv0 ]]; then
+	echo "KEEP: ${HOME}/.local/share/virtualenvs/-x-v5uFv0 (project link $(tr -d '\n' <"${HOME}/.local/share/virtualenvs/-x-v5uFv0/.project" 2>/dev/null || echo unknown))"
+fi
+if [[ -f ${HOME}/dev/.python-version ]]; then
+	echo "NOTE: operator-level ${HOME}/dev/.python-version contains $(tr -d '[:space:]' <"${HOME}/dev/.python-version")"
+else
+	echo "OK: no top-level ~/dev/.python-version"
+fi
+
+echo
 echo "=== Retired tools still on PATH or Homebrew ==="
 for cmd in conda mamba micromamba pyenv pipenv; do
 	if command -v "${cmd}" >/dev/null 2>&1; then
 		echo "PRESENT: ${cmd} → $(command -v "${cmd}")"
+	elif [[ ${cmd} == pipenv && -x /opt/homebrew/bin/pipenv ]]; then
+		echo "PRESENT: leftover /opt/homebrew/bin/pipenv (not necessarily a Homebrew keg)"
 	fi
 done
 if command -v brew >/dev/null 2>&1; then

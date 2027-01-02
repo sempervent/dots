@@ -31,14 +31,21 @@ DOTS shell init rebuilds PATH in this order:
 
 1. Active `VIRTUAL_ENV/bin`, when a project environment is already active
 2. uv CPython 3.14 shims
-3. Homebrew
-4. `~/.local/bin`
-5. Remaining entries
+3. `~/.local/bin` (uv tools and other user-managed executables)
+4. Homebrew
+5. Remaining entries, with tilde expansion, stale fnm multishell removal,
+   and missing MacTeX paths dropped
 
 Activate a project environment, or use direnv, after shell start. Those
 tools prepend their own `bin` directory and keep project interpreters ahead
-of the DOTS 3.14 shims. fnm still prepends the active Node `bin` directory
-after PATH rebuild; that directory does not replace `python3`.
+of the DOTS 3.14 shims. After PATH rebuild, fnm inserts the current Node
+`bin` directory after the venv, 3.14 shims, and `~/.local/bin`. That Node
+directory does not replace `python3`. Repeated sourcing rebuilds PATH
+instead of appending another copy. Homebrew and fnm initialize once per
+shell process.
+
+Setup runs `uv python install 3.14 --default` when the installed uv supports
+`--default`. DOTS does not set `UV_PYTHON`.
 
 ## Setup
 

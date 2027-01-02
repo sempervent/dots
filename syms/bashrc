@@ -40,6 +40,8 @@ esac
 # shellcheck disable=SC1091
 [ -f "${DOTS_DIR}/shell/paths.sh" ] && . "${DOTS_DIR}/shell/paths.sh"
 # shellcheck disable=SC1091
+[ -f "${DOTS_DIR}/shell/legacy_env.sh" ] && . "${DOTS_DIR}/shell/legacy_env.sh"
+# shellcheck disable=SC1091
 [ -f "${DOTS_DIR}/shell/runtime.sh" ] && . "${DOTS_DIR}/shell/runtime.sh"
 # shellcheck disable=SC1091
 [ -f "${DOTS_DIR}/shell/fnm.sh" ] && . "${DOTS_DIR}/shell/fnm.sh"

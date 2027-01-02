@@ -32,10 +32,17 @@ pg_activity -U user -d dbname
 DOTS links `syms/sqliterc` to `~/.sqliterc`. The `sqlite3` shell reads that
 file at startup for interactive and batch sessions.
 
-The managed file keeps presentation defaults only: headers, column layout,
-`NULL` display, and the query timer off. SQLite therefore keeps its own
+The managed file keeps conservative presentation defaults only: headers,
+column layout, and a 5000 ms busy timeout. SQLite therefore keeps its own
 durability, journal mode, locking mode, and cache size when it opens a
 database, including an existing file opened read-only.
+
+A disposable performance profile is available at `syms/sqliterc.disposable`.
+It is never linked to `~/.sqliterc`. Invoke it explicitly:
+
+```bash
+sqlite3 -init "$HOME/dots/syms/sqliterc.disposable" scratch.db
+```
 
 Performance tuning belongs to individual applications or to a session you
 start explicitly. Set `PRAGMA` values in application code, or pass them to

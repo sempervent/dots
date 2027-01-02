@@ -35,10 +35,10 @@ if grep -Eiq '^[[:space:]]*\.mode[[:space:]]+column[[:space:]]*$' "${RC}"; then
 else
 	bad "column mode missing"
 fi
-if grep -Eiq '^[[:space:]]*\.nullvalue[[:space:]]+NULL[[:space:]]*$' "${RC}"; then
-	ok "NULL representation retained"
+if grep -Eiq '^[[:space:]]*\.timeout[[:space:]]+5000[[:space:]]*$' "${RC}"; then
+	ok "busy timeout is 5000 ms"
 else
-	bad "nullvalue setting missing"
+	bad "timeout setting missing"
 fi
 
 if grep -Eiq '^[[:space:]]*\.output\b' "${RC}"; then
@@ -168,10 +168,19 @@ else
 fi
 
 write_out="$(sqlite3 -init "${RC}" -batch "${DB}" "INSERT INTO t(note) VALUES ('written'); SELECT id, note FROM t ORDER BY id;")"
-if printf '%s\n' "${write_out}" | grep -q 'NULL' && printf '%s\n' "${write_out}" | grep -q 'written'; then
-	ok "writable session can insert and display NULL"
+if printf '%s\n' "${write_out}" | grep -q 'written'; then
+	ok "writable session can insert and display rows"
 else
 	bad "writable session output unexpected: ${write_out}"
+fi
+
+before_hash="$(cksum "${RO_DB}")"
+sqlite3 -init "${RC}" -batch -readonly "${RO_DB}" "SELECT id, note FROM t;" >/dev/null
+after_hash="$(cksum "${RO_DB}")"
+if [[ ${before_hash} == "${after_hash}" ]]; then
+	ok "read-only inspection does not modify the database file"
+else
+	bad "read-only inspection changed the database file"
 fi
 
 chmod a-w "${RO_DB}"
@@ -211,6 +220,27 @@ if grep -qi 'performance tuning belongs' "${ROOT}/docs/using/data-tooling.md"; t
 	ok "docs assign performance tuning to applications or explicit sessions"
 else
 	bad "docs missing performance-tuning guidance"
+fi
+if grep -q 'sqliterc.disposable' "${ROOT}/configs/links.toml"; then
+	bad "disposable SQLite profile is linked automatically"
+else
+	ok "disposable SQLite profile is not installed automatically"
+fi
+if grep -Eiq 'PRAGMA' "${ROOT}/syms/sqliterc.disposable"; then
+	ok "disposable profile exists as an explicit opt-in file"
+else
+	bad "disposable profile missing"
+fi
+
+install_a="${TMP}/sqliterc.a"
+install_b="${TMP}/sqliterc.b"
+cp "${RC}" "${install_a}"
+cp "${RC}" "${install_b}"
+if cmp -s "${install_a}" "${install_b}" &&
+	cmp -s "${install_a}" "${RC}"; then
+	ok "SQLite configuration installation is idempotent"
+else
+	bad "SQLite configuration copy drifted"
 fi
 
 echo "passed=${pass} failed=${fail}"

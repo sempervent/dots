@@ -1,4 +1,3 @@
 .headers on
 .mode column
-.nullvalue NULL
-.timer off
+.timeout 5000

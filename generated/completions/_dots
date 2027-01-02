@@ -33,6 +33,7 @@ _dots() {
     'update:Pull latest DOTS repo and optionally reapply setup (not…'
     'help:Interactive Textual help (dots-help) for this machine.'
     'shell:Inspect shell, prompt, and keybinding ownership.'
+    'storage:Read-only storage audit, workload preflight, and explic…'
     'completion:DOTS CLI completion and fzf-tab diagnostics.'
   )
   topics=(

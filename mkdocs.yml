@@ -93,6 +93,7 @@ nav:
       - Skills: using/skills.md
       - Tools catalog: using/tools.md
       - Python: using/python.md
+      - Storage: using/storage.md
       - Fuzzy completion: using/fuzzy-completion.md
       - DOTS Help (dots-help): using/dots-help.md
       - Dynamic TUI (dots tui): using/tui.md

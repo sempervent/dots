@@ -1,0 +1,8 @@
+-- Explicit disposable-database profile. Never loaded automatically.
+-- Usage: sqlite3 -init "$HOME/dots/syms/sqliterc.disposable" scratch.db
+.headers on
+.mode column
+.timeout 5000
+PRAGMA journal_mode = MEMORY;
+PRAGMA synchronous = OFF;
+PRAGMA temp_store = MEMORY;

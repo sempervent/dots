@@ -1,0 +1,40 @@
+# configs/storage.toml — SPATIUM storage governance defaults
+# Policy thresholds are defaults for this workstation class, not universal law.
+# Overlay with ~/.config/dots/storage.toml. DOTS never installs cleanup jobs.
+
+version = 1
+
+[thresholds_gib]
+normal = 150
+watch = 100
+warning = 50
+critical = 25
+
+[scan]
+# Bounded roots. The auditor does not walk the entire home directory.
+roots = ["~/dev", "~/.cache", "~/.local"]
+darwin_roots = ["~/Library/Caches", "~/.Trash"]
+linux_roots = ["~/.local/share/Trash"]
+known = [
+  "~/.ollama",
+  "~/.cache/huggingface",
+  "~/.cache/uv",
+  "~/.npm",
+  "~/.cargo",
+  "~/.rustup",
+  "~/.local/share/dots",
+  "~/.local/state/dots",
+  "~/.cursor",
+  "~/.Trash",
+  "~/.local/share/Trash",
+]
+max_depth = 5
+min_report_mib = 64
+
+[protected]
+# Never proposed for cleanup, even if the name looks regenerable.
+names = [".git", "src", "docs", "evidence"]
+refuse_roots = ["/", "/Users", "/home", "/opt", "/usr", "/var", "/System", "/Library"]
+
+[classify]
+active_markers = ["VICTORIA", "PUBLICATIO", "Wave 3", "sempervent-baseline-artifacts"]

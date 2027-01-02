@@ -19,8 +19,8 @@ setopt NO_NOMATCH
 setopt INTERACTIVE_COMMENTS
 setopt PROMPT_SUBST
 
-# Deduplicate path entries; order is owned by shell/paths.sh (brew → ~/.local/bin).
-# Do not prepend ~/.local/bin here — that shadows Homebrew hermes/node.
+# Deduplicate path entries; order is owned by shell/paths.sh
+# (VIRTUAL_ENV → uv 3.14 → ~/.local/bin → Homebrew).
 typeset -U path PATH
 [[ -d "${HOME}/scripts" ]] && path+=("${HOME}/scripts")
 [[ -n "${JAVA_HOME:-}" && -d "${JAVA_HOME}/bin" ]] && path+=("${JAVA_HOME}/bin")
