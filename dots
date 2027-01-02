@@ -2027,6 +2027,12 @@ EOF
 }
 
 dots_cmd_update() {
+	case "${1:-}" in
+	-h | --help | --dry-run | --plan)
+		DOTS_DIR="${DOTS_DIR:-${DIR}}" bash "${DIR}/scripts/update.sh" "$@"
+		return $?
+		;;
+	esac
 	dots_ui_load_answers
 	dots_ui_header "Update DOTS"
 	echo "  Current: v$(dots_version)"

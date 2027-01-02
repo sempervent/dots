@@ -12,12 +12,20 @@
 | `dots setup` | Bootstrap/reconfigure/converge |
 
 ```bash
+./dots update --help
+./dots update --dry-run
 ./dots update
+./scripts/update.sh --dry-run
 ./dots upgrade --dry-run
 ./dots upgrade
 ./dots check
 ./dots packages outdated
 ```
+
+`dots update --help` and `dots update --dry-run` do not fetch, pull, or run
+setup. `scripts/update.sh` updates `DOTS_DIR` (default `~/dots`). Invoking it
+from a different DOTS checkout refuses mutation unless `--allow-other-checkout`
+is passed. Dirty trees and non-fast-forward pulls are refused.
 
 Prefer a feature branch for local development work — do not commit features
 directly to `master`.
