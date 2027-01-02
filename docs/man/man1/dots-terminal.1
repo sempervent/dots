@@ -1,0 +1,24 @@
+.\" GENERATED — DO NOT EDIT.
+.\" Source: configs/help/commands.toml + scripts/docs/generate_manpages.py
+.
+.TH DOTS\-TERMINAL 1 "2026-11-02" "DOTS 1.15.2" "User Commands"
+.SH NAME
+dots\-terminal \- Read\-only terminal and tmux diagnostics, plus an isolated
+.SH SYNOPSIS
+.B dots terminal [\-\-json] | dots terminal test [\-\-mode MODE]
+.SH DESCRIPTION
+Read\-only terminal and tmux diagnostics, plus an isolated rendering harness.
+.SH EXAMPLES
+.TP
+.B dots terminal
+Show TERM, tmux, terminfo, and passthrough state without mutating the live
+server.
+.TP
+.B dots terminal \-\-json
+Machine\-readable terminal diagnostics.
+.TP
+.B dots terminal test \-\-mode T2
+Run an isolated tmux harness on a unique socket.
+.SH SEE ALSO
+.BR dots (1),
+.BR dots\-help (1)

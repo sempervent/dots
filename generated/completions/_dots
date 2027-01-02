@@ -32,6 +32,7 @@ _dots() {
     'check:Machine health plus local CI, docs, security, container…'
     'update:Pull latest DOTS repo and optionally reapply setup (not…'
     'help:Interactive Textual help (dots-help) for this machine.'
+    'terminal:Read-only terminal and tmux diagnostics, plus an isolat…'
     'shell:Inspect shell, prompt, and keybinding ownership.'
     'storage:Read-only storage audit, workload preflight, and explic…'
     'completion:DOTS CLI completion and fzf-tab diagnostics.'
