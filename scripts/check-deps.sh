@@ -183,8 +183,8 @@ if [ -f "${HOME}/.cargo/env" ]; then
   echo -e "  ${GREEN}✓${NC} rustup"
   INSTALLED+=("rustup")
 else
-  echo -e "  ${RED}✗${NC} rustup - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-  MISSING+=("rustup:curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh")
+  echo -e "  ${RED}✗${NC} rustup - download https://sh.rustup.rs to a file, verify, then run it"
+  MISSING+=("rustup:download https://sh.rustup.rs, verify, then run the saved installer")
 fi
 # 2}}}
 # 1}}}

@@ -373,7 +373,7 @@ move_sym() {
 }
 
 clone_if_missing() {
-	local url="$1" dest="$2" label="${3:-$(basename "$2")}"
+	local url="$1" dest="$2" label="${3:-$(basename "$2")}" pin="${4:-}"
 	if [[ -d "${dest}/.git" ]] || [[ -e "${dest}/oh-my-zsh.sh" ]] || [[ -e "${dest}/tpm" ]]; then
 		echo "OK: ${label}"
 		return 0
@@ -384,6 +384,10 @@ clone_if_missing() {
 	fi
 	echo "Cloning ${label}..."
 	run_cmd git clone --depth 1 "${url}" "${dest}"
+	if [[ -n ${pin} && ${DRY_RUN} -eq 0 ]]; then
+		git -C "${dest}" fetch --depth 1 origin "${pin}"
+		git -C "${dest}" checkout --detach "${pin}"
+	fi
 }
 
 echo "=== dots setup ==="
@@ -530,23 +534,26 @@ fi
 
 echo "=== Oh My Zsh ==="
 if [[ ! -f "${ZSH}/oh-my-zsh.sh" ]]; then
-	clone_if_missing "https://github.com/ohmyzsh/ohmyzsh.git" "${ZSH}" "oh-my-zsh"
+	clone_if_missing "https://github.com/ohmyzsh/ohmyzsh.git" "${ZSH}" "oh-my-zsh" "632ed7fc4db05c69070e0aae261a16c0401ce89a"
 else
 	echo "OK: oh-my-zsh"
 fi
 ensure_dir "${ZSH_CUSTOM}/plugins"
 install_zsh_plugin() {
-	local repo="$1" name="$2"
-	clone_if_missing "https://github.com/${repo}.git" "${ZSH_CUSTOM}/plugins/${name}" "${name}"
+	local repo="$1" name="$2" pin="$3"
+	clone_if_missing "https://github.com/${repo}.git" "${ZSH_CUSTOM}/plugins/${name}" "${name}" "${pin}"
 }
-install_zsh_plugin "Aloxaf/fzf-tab" "fzf-tab"
-install_zsh_plugin "zsh-users/zsh-autosuggestions" "zsh-autosuggestions"
-install_zsh_plugin "zsh-users/zsh-syntax-highlighting" "zsh-syntax-highlighting"
-install_zsh_plugin "zsh-users/zsh-history-substring-search" "zsh-history-substring-search"
+install_zsh_plugin "Aloxaf/fzf-tab" "fzf-tab" "291ed60301aa26b20159aca0c37d2c0df0c56cc7"
+install_zsh_plugin "zsh-users/zsh-autosuggestions" "zsh-autosuggestions" "85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5"
+install_zsh_plugin "zsh-users/zsh-syntax-highlighting" "zsh-syntax-highlighting" "10fc7635de796905ee7fbc80127096a9ca1f0204"
+install_zsh_plugin "zsh-users/zsh-history-substring-search" "zsh-history-substring-search" "a0bdb0d47dbaba31dba2db7af8c48a5d9c74049a"
 
 echo "=== Vundle ==="
 if [[ ! -d ${VUNDLE_DIR} ]]; then
 	run_cmd git clone https://github.com/VundleVim/Vundle.vim.git "${VUNDLE_DIR}"
+	if [[ ${DRY_RUN} -eq 0 ]]; then
+		git -C "${VUNDLE_DIR}" checkout --detach 5548a1a937d4e72606520c7484cd384e6c76b565
+	fi
 	if [[ ${DRY_RUN} -eq 0 ]] && command -v vim >/dev/null 2>&1; then
 		vim +PluginInstall +qall || true
 	fi
@@ -555,7 +562,7 @@ else
 fi
 
 echo "=== tmux TPM ==="
-clone_if_missing "https://github.com/tmux-plugins/tpm" "${TMUX_PLUGIN_DIR}" "tpm"
+clone_if_missing "https://github.com/tmux-plugins/tpm" "${TMUX_PLUGIN_DIR}" "tpm" "e261deb1b47614eed3400089ce7197dc68acc4eb"
 if [[ ${DRY_RUN} -eq 0 ]] && [[ -x "${TMUX_PLUGIN_DIR}/bin/install_plugins" ]]; then
 	"${TMUX_PLUGIN_DIR}/bin/install_plugins" || echo "Warn: TPM plugin install reported errors"
 elif [[ ${DRY_RUN} -eq 1 ]]; then

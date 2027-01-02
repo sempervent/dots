@@ -27,11 +27,25 @@ dots_deploy_notify() {
 	fi
 
 	if [[ -f ${src} ]]; then
+		if [[ -f ${dest} && ! -L ${dest} ]]; then
+			mkdir -p "${HOME}/.local/state/dots/launcher-backups"
+			cp -p "${dest}" "${HOME}/.local/state/dots/launcher-backups/notify.$(date +%Y%m%d%H%M%S)" || {
+				echo "Error: refusing to replace unmanaged ${dest}; backup failed" >&2
+				return 1
+			}
+		fi
 		ln -sfn "${src}" "${dest}"
 		chmod +x "${src}"
 		echo "OK: ${dest}"
 	fi
 	if [[ -f ${hook_src} ]]; then
+		if [[ -f ${hook_dest} && ! -L ${hook_dest} ]]; then
+			mkdir -p "${HOME}/.local/state/dots/launcher-backups"
+			cp -p "${hook_dest}" "${HOME}/.local/state/dots/launcher-backups/hermes-notify-hook.$(date +%Y%m%d%H%M%S)" || {
+				echo "Error: refusing to replace unmanaged ${hook_dest}; backup failed" >&2
+				return 1
+			}
+		fi
 		ln -sfn "${hook_src}" "${hook_dest}"
 		chmod +x "${hook_src}"
 		echo "OK: ${hook_dest}"

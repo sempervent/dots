@@ -60,6 +60,22 @@ Exact classification helpers live in `helpers/backup.sh` and
 ```
 
 Restore creates a **safety snapshot** first before overwriting current files.
+If that required safety snapshot fails, restore **aborts** and leaves live files
+unchanged.
+
+## Restore semantics
+
+- Snapshot ids must be names under the backup root. Path separators and `..`
+  are rejected.
+- Restoring a nested path such as `~/.config/nvim` never deletes unrelated
+  siblings such as `~/.config/keepme`.
+- A captured **directory root** is restored to match the snapshot: captured
+  members are rewritten and extras that were not in the snapshot are removed
+  after the safety snapshot.
+- Snapshots created before roots were recorded keep the older overlay behavior
+  for extras, still without wiping ancestor directories.
+- Directory snapshots copy nested symlinks as symlinks. External referents are
+  not followed into the backup tree.
 
 ## Recipes
 

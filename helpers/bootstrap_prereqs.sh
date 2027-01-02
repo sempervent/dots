@@ -13,8 +13,10 @@
 # Globals honored: DRY_RUN, SHOW_ONLY, NO_INSTALL, CI, NONINTERACTIVE, DIR
 # Optional: dots_detect_linux_pkg_mgr, dots_find_python311, dots_provision_python311
 
-DOTS_HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+DOTS_HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/505b0489423fa7403b36f1e9e2f491586e2a54e5/install.sh"
+DOTS_HOMEBREW_INSTALL_SHA256="1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
 DOTS_HERDR_INSTALL_URL="https://herdr.dev/install.sh"
+DOTS_HERDR_INSTALL_SHA256="bf83668c944cff30b3365eee5a4fe15ff61a4b749ab0c73b98e7a203f70893dd"
 
 # --- platform / elevation ----------------------------------------------------
 
@@ -156,6 +158,23 @@ dots_download_official() {
 	}
 }
 
+dots_verify_sha256() {
+	local file="$1" expected="$2"
+	local actual=""
+	if command -v shasum >/dev/null 2>&1; then
+		actual="$(shasum -a 256 "${file}" | awk '{print $1}')"
+	elif command -v sha256sum >/dev/null 2>&1; then
+		actual="$(sha256sum "${file}" | awk '{print $1}')"
+	else
+		echo "Error: shasum or sha256sum required to verify ${file}" >&2
+		return 1
+	fi
+	if [[ ${actual} != "${expected}" ]]; then
+		echo "Error: SHA-256 mismatch for ${file}" >&2
+		return 1
+	fi
+}
+
 dots_ensure_homebrew() {
 	local brew_bin
 	if brew_bin="$(dots_find_brew)"; then
@@ -204,6 +223,10 @@ dots_ensure_homebrew() {
 	local tmp
 	tmp="$(mktemp "${TMPDIR:-/tmp}/dots-brew-install.XXXXXX")"
 	if ! dots_download_official "${DOTS_HOMEBREW_INSTALL_URL}" "${tmp}"; then
+		rm -f "${tmp}"
+		return 1
+	fi
+	if ! dots_verify_sha256 "${tmp}" "${DOTS_HOMEBREW_INSTALL_SHA256}"; then
 		rm -f "${tmp}"
 		return 1
 	fi
@@ -435,6 +458,11 @@ dots_ensure_herdr() {
 		echo "Error: could not download Herdr installer." >&2
 		echo "Required: herdr" >&2
 		echo "Providers attempted: Homebrew formula herdr; ${DOTS_HERDR_INSTALL_URL}" >&2
+		return 1
+	fi
+	if ! dots_verify_sha256 "${tmp}" "${DOTS_HERDR_INSTALL_SHA256}"; then
+		rm -f "${tmp}"
+		echo "Error: Herdr installer checksum mismatch." >&2
 		return 1
 	fi
 	if ! /bin/bash "${tmp}"; then

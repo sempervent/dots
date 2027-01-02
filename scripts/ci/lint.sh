@@ -87,6 +87,7 @@ SCRIPTS=(
 	scripts/tests/v171_creative_desktop_test.sh
 	scripts/tests/media_mactools_validate_test.sh
 	scripts/tests/backup_gate_test.sh
+	scripts/tests/securitas_remediation_test.sh
 	helpers/davinci_resolve.sh
 	scripts/ci/media_validate.sh
 	scripts/tests/package_state_test.sh
