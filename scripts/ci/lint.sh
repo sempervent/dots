@@ -49,6 +49,7 @@ SCRIPTS=(
 	shell/legacy_env.sh
 	shell/exports.sh
 	scripts/pull_models.sh
+	scripts/update.sh
 	scripts/profile_resolution_test.sh
 	scripts/ci/prepare_runner.sh
 	scripts/ci/ensure_lint_tools.sh
@@ -78,6 +79,7 @@ SCRIPTS=(
 	scripts/tests/prompt_contract_test.sh
 	scripts/tests/zsh_prompt_starship_test.sh
 	scripts/tests/backup_test.sh
+	scripts/tests/update_help_test.sh
 	scripts/tests/skills_location_test.sh
 	scripts/tests/skills_desired_state_test.sh
 	scripts/tests/node_requirement_test.sh
@@ -130,6 +132,7 @@ shfmt -d -s \
 	scripts/ci/media_validate.sh \
 	scripts/tests/v171_creative_desktop_test.sh \
 	scripts/pull_models.sh \
+	scripts/update.sh \
 	scripts/ci/prepare_runner.sh \
 	scripts/ci/ensure_lint_tools.sh \
 	scripts/ci/lint.sh \
