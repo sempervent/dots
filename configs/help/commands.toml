@@ -432,7 +432,7 @@ description = "Print infra-tool example commands (stdout only; not executed)."
 
 [[commands]]
 name = "update"
-usage = "dots update"
+usage = "dots update [--help] [--dry-run]"
 category = "lifecycle"
 description = "Pull latest DOTS repo and optionally reapply setup (not package upgrade)."
 mutating = true
@@ -440,6 +440,9 @@ related = ["upgrade", "setup", "check", "help"]
 [[commands.examples]]
 command = "dots update"
 description = "Update DOTS repository code (use dots upgrade for installed packages)."
+[[commands.examples]]
+command = "dots update --dry-run"
+description = "Print the installation update plan without fetching or running setup."
 
 [[commands]]
 name = "help"

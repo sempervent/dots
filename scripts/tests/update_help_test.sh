@@ -42,5 +42,43 @@ else
 fi
 [[ ! -e ${missing} ]] && ok "unknown arg did not create DOTS_DIR" || bad "unknown arg created DOTS_DIR"
 
+echo "=== dry-run does not mutate ==="
+plan_repo="${TMP}/install"
+mkdir -p "${plan_repo}"
+git -C "${plan_repo}" init -q
+git -C "${plan_repo}" config user.email dots@example.test
+git -C "${plan_repo}" config user.name dots
+echo v >"${plan_repo}/VERSION"
+echo '#!/bin/sh' >"${plan_repo}/setup.sh"
+git -C "${plan_repo}" add VERSION setup.sh
+git -C "${plan_repo}" commit -q -m init
+before="$(git -C "${plan_repo}" rev-parse HEAD)"
+if DOTS_DIR="${plan_repo}" bash "${ROOT}/scripts/update.sh" --dry-run >"${out}" 2>"${err}"; then
+	ok "dry-run exit 0"
+else
+	bad "dry-run failed"
+	cat "${err}"
+fi
+after="$(git -C "${plan_repo}" rev-parse HEAD)"
+[[ ${before} == "${after}" ]] && ok "dry-run left HEAD unchanged" || bad "dry-run changed HEAD"
+grep -q 'dry-run' "${out}" && ok "dry-run printed plan" || bad "dry-run plan missing"
+
+echo "=== other checkout refuses mutation ==="
+other="${TMP}/dev-checkout"
+mkdir -p "${other}"
+git -C "${other}" init -q
+git -C "${other}" config user.email dots@example.test
+git -C "${other}" config user.name dots
+echo v >"${other}/VERSION"
+echo '#!/bin/sh' >"${other}/setup.sh"
+git -C "${other}" add VERSION setup.sh
+git -C "${other}" commit -q -m init
+if (cd "${other}" && DOTS_DIR="${plan_repo}" bash "${ROOT}/scripts/update.sh" >"${out}" 2>"${err}"); then
+	bad "other checkout mutated installation"
+else
+	ok "other checkout refused"
+fi
+[[ $(git -C "${plan_repo}" rev-parse HEAD) == "${before}" ]] && ok "installation HEAD unchanged" || bad "installation HEAD changed"
+
 echo "Passed: ${pass}  Failed: ${fail}"
 [[ ${fail} -eq 0 ]]
