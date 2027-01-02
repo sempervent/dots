@@ -72,6 +72,11 @@ Use the plugin-free profile for agent CLI experiments:
 tmux -f "${DOTS_DIR:-$HOME/dots}/syms/tmux.plugin-free.conf" new-session
 ```
 
+The plugin profile loads Catppuccin once, then assigns `status-right`, then
+re-runs battery and continuum so those interpolations are not overwritten.
+`tmux-continuum` skips automatic save interpolation when another tmux server is
+already running.
+
 Multiple attached clients can disagree on size (`window-size`). Resize one
 client and confirm the others. Nested multiplexers are unsupported for DOTS
 auto-start.
