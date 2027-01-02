@@ -462,6 +462,23 @@ command = "dots help --cheatsheet"
 description = "Machine-specific cheat sheet."
 
 [[commands]]
+name = "terminal"
+usage = "dots terminal [--json] | dots terminal test [--mode MODE]"
+category = "diagnostics"
+description = "Read-only terminal and tmux diagnostics, plus an isolated rendering harness."
+mutating = false
+related = ["shell", "check", "status", "help"]
+[[commands.examples]]
+command = "dots terminal"
+description = "Show TERM, tmux, terminfo, and passthrough state without mutating the live server."
+[[commands.examples]]
+command = "dots terminal --json"
+description = "Machine-readable terminal diagnostics."
+[[commands.examples]]
+command = "dots terminal test --mode T2"
+description = "Run an isolated tmux harness on a unique socket."
+
+[[commands]]
 name = "shell"
 usage = "dots shell [status|keys|startup]"
 category = "diagnostics"

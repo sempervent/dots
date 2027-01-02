@@ -239,6 +239,7 @@ def generate() -> dict[str, str]:
             "status",
             "check",
             "shell",
+            "terminal",
             "completion",
             "help",
             "agent",

@@ -98,6 +98,7 @@ nav:
       - DOTS Help (dots-help): using/dots-help.md
       - Dynamic TUI (dots tui): using/tui.md
       - Extending: using/extending.md
+      - Terminal diagnostics: using/terminal.md
   - Platforms:
       - Linux: platforms/linux.md
       - Raspberry Pi: platforms/raspberry-pi.md

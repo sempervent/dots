@@ -51,6 +51,10 @@ source "${DIR}/helpers/linux_distro.sh"
 source "${DIR}/helpers/suggest.sh"
 # shellcheck source=helpers/shell_diag.sh
 source "${DIR}/helpers/shell_diag.sh"
+# shellcheck source=helpers/terminal.sh
+source "${DIR}/helpers/terminal.sh"
+# shellcheck source=helpers/python_runtime.sh
+source "${DIR}/helpers/python_runtime.sh"
 # shellcheck source=helpers/profiles.sh
 source "${DIR}/helpers/profiles.sh"
 # shellcheck source=helpers/profile_edit.sh
@@ -2566,6 +2570,10 @@ update)
 shell)
 	shift || true
 	dots_cmd_shell "$@"
+	;;
+terminal)
+	shift || true
+	dots_terminal_main "$@"
 	;;
 completion)
 	shift || true
