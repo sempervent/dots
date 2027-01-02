@@ -19,6 +19,23 @@ _dots_link_script() {
   fi
   ensure_dir "${HOME}/.local/bin"
   chmod +x "${src}" 2>/dev/null || true
+  if [[ -e ${dest} || -L ${dest} ]]; then
+    if [[ -L ${dest} ]]; then
+      local cur
+      cur="$(readlink "${dest}" 2>/dev/null || true)"
+      if [[ ${cur} == "${src}" ]]; then
+        echo "OK: ${dest}"
+        return 0
+      fi
+    elif [[ -f ${dest} ]]; then
+      local bak="${HOME}/.local/state/dots/launcher-backups"
+      mkdir -p "${bak}"
+      cp -p "${dest}" "${bak}/${name}.$(date +%Y%m%d%H%M%S)" || {
+        echo "Error: refusing to replace unmanaged ${dest}; backup failed" >&2
+        return 1
+      }
+    fi
+  fi
   ln -sfn "${src}" "${dest}"
   echo "OK: ${dest}"
 }

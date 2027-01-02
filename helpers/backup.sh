@@ -139,21 +139,25 @@ dots_backup_capture_one() {
 	dest="${snap}/files/${rel}"
 	parent="$(dirname "${dest}")"
 	mkdir -p "${parent}"
-	# Use cp -a / ditto-style: preserve symlink as symlink (do not follow)
+	# Preserve symlink as symlink (do not follow). Fail closed on copy errors.
 	if [[ -L ${path} ]]; then
 		rm -rf "${dest}" 2>/dev/null || true
-		cp -P "${path}" "${dest}" 2>/dev/null || ln -s "$(readlink "${path}")" "${dest}"
+		if ! cp -P "${path}" "${dest}" 2>/dev/null; then
+			ln -s "$(readlink "${path}")" "${dest}" || return 1
+		fi
+		[[ -L ${dest} ]] || return 1
 	elif [[ -d ${path} ]]; then
 		mkdir -p "${dest}"
-		# Copy directory tree without following external symlinks at top level
+		# Do not follow external symlinks. --copy-unsafe-links would copy referents.
 		if command -v rsync >/dev/null 2>&1; then
-			rsync -a --copy-unsafe-links "${path}/" "${dest}/" 2>/dev/null ||
-				cp -a "${path}/." "${dest}/"
+			rsync -a "${path}/" "${dest}/" || return 1
 		else
-			cp -a "${path}/." "${dest}/"
+			cp -a "${path}/." "${dest}/" || return 1
 		fi
+		[[ -d ${dest} ]] || return 1
 	elif [[ -f ${path} ]]; then
-		cp -p "${path}" "${dest}"
+		cp -p "${path}" "${dest}" || return 1
+		[[ -f ${dest} ]] || return 1
 	else
 		# special nodes — skip
 		return 0
@@ -246,17 +250,24 @@ dots_backup_create() {
 		return 0
 	fi
 
-	local stamp slug snap captured=0 rel
+	local stamp slug snap captured=0 rel p
 	stamp="$(dots_backup_stamp)"
 	slug="$(dots_backup_slug "${name}")"
 	snap="$(dots_backup_root)/${stamp}-${slug}"
 	mkdir -p "${snap}/files"
+	: >"${snap}/roots.txt"
 
 	for p in "${paths[@]}"; do
 		[[ -z ${p} ]] && continue
 		if [[ -e ${p} || -L ${p} ]]; then
-			if rel="$(dots_backup_capture_one "${snap}" "${p}")"; then
-				[[ -n ${rel} ]] && captured=$((captured + 1))
+			if ! rel="$(dots_backup_capture_one "${snap}" "${p}")"; then
+				echo "Error: failed to capture ${p}" >&2
+				rm -rf "${snap}"
+				return 1
+			fi
+			if [[ -n ${rel} ]]; then
+				captured=$((captured + 1))
+				printf '%s\n' "${rel}" >>"${snap}/roots.txt"
 			fi
 		fi
 	done
@@ -408,6 +419,24 @@ dots_backup_resolve_id() {
 }
 
 # Restore snapshot. Options: --dry-run --yes
+# Remove live extras under a captured directory root. Never touches siblings of
+# ancestor directories.
+dots_backup_prune_root_extras() {
+	local files="$1" root_rel="$2"
+	local live="${HOME}/${root_rel}"
+	local snapdir="${files}/${root_rel}"
+	local rel live_path
+	[[ -d ${live} && ! -L ${live} ]] || return 0
+	dots_backup_path_allowed "${live}" || return 1
+	while IFS= read -r rel; do
+		[[ -z ${rel} || ${rel} == "." ]] && continue
+		live_path="${live}/${rel}"
+		if [[ ! -e ${snapdir}/${rel} && ! -L ${snapdir}/${rel} ]]; then
+			rm -rf "${live_path}"
+		fi
+	done < <(cd "${live}" && find . \( -type f -o -type l -o -type d \) ! -path . 2>/dev/null | sed 's|^\./||' | sort -r)
+}
+
 dots_backup_restore() {
 	local dry=0 yes=0 id=""
 	while [[ $# -gt 0 ]]; do
@@ -467,25 +496,63 @@ dots_backup_restore() {
 		esac
 	fi
 
-	# Safety snapshot of current versions of those paths
+	# Safety snapshot of current versions of those paths.
+	# Include captured directory roots so extras inside the root are recoverable.
 	local -a current=()
-	local rel live
-	while IFS= read -r rel; do
-		[[ -z ${rel} ]] && continue
-		case "${rel}" in
-		*..*) continue ;;
-		esac
-		live="${HOME}/${rel}"
-		if [[ -e ${live} || -L ${live} ]]; then
-			current+=("${live}")
-		fi
-	done < <(cd "${files}" && find . \( -type f -o -type l \) 2>/dev/null | sed 's|^\./||')
+	local rel live root_rel
+	if [[ -f ${snap}/roots.txt ]]; then
+		while IFS= read -r root_rel; do
+			[[ -z ${root_rel} ]] && continue
+			case "${root_rel}" in
+			*..* | /*) continue ;;
+			esac
+			live="${HOME}/${root_rel}"
+			if [[ -e ${live} || -L ${live} ]]; then
+				current+=("${live}")
+			fi
+		done <"${snap}/roots.txt"
+	else
+		while IFS= read -r rel; do
+			[[ -z ${rel} ]] && continue
+			case "${rel}" in
+			*..*) continue ;;
+			esac
+			live="${HOME}/${rel}"
+			if [[ -e ${live} || -L ${live} ]]; then
+				current+=("${live}")
+			fi
+		done < <(cd "${files}" && find . \( -type f -o -type l \) 2>/dev/null | sed 's|^\./||')
+	fi
 
 	if [[ ${#current[@]} -gt 0 ]]; then
 		local prev_dry="${DRY_RUN:-0}"
+		local pre_id=""
 		DRY_RUN=0
-		dots_backup_create --name "pre-restore" --reason "pre-restore" "${current[@]}" >/dev/null || true
+		if ! pre_id="$(dots_backup_create --name "pre-restore" --reason "pre-restore" "${current[@]}" 2>/dev/null | tail -1)"; then
+			DRY_RUN="${prev_dry}"
+			echo "Error: pre-restore safety snapshot failed; refusing restore" >&2
+			return 1
+		fi
 		DRY_RUN="${prev_dry}"
+		if [[ -z ${pre_id} || ! -d "$(dots_backup_root)/${pre_id}" ]]; then
+			echo "Error: pre-restore safety snapshot failed; refusing restore" >&2
+			return 1
+		fi
+	fi
+
+	# Exact restore of captured directory roots: extras inside a captured root
+	# are removed after the safety snapshot. Ancestor directories and unrelated
+	# siblings are never wiped.
+	if [[ -f ${snap}/roots.txt ]]; then
+		while IFS= read -r root_rel; do
+			[[ -z ${root_rel} ]] && continue
+			case "${root_rel}" in
+			*..* | /*) continue ;;
+			esac
+			if [[ -d ${files}/${root_rel} && ! -L ${files}/${root_rel} ]]; then
+				dots_backup_prune_root_extras "${files}" "${root_rel}" || return 1
+			fi
+		done <"${snap}/roots.txt"
 	fi
 
 	# Restore each entry.

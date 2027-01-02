@@ -35,6 +35,24 @@ nvim-linux-arm64.tar.gz*) ok "ARM64 Linux uses the official Neovim asset" ;;
 *) bad "unexpected arm64 asset: ${linux_arm}" ;;
 esac
 
+# Quoted TOML keys are required: unquoted *.tar.gz names parse as nested tables.
+for asset in nvim-macos-arm64.tar.gz nvim-macos-x86_64.tar.gz nvim-linux-x86_64.tar.gz nvim-linux-arm64.tar.gz; do
+	pin="$(dots_nvim_expected_sha256 nvim "${asset}")"
+	if [[ ${pin} =~ ^[0-9a-f]{64}$ ]]; then
+		ok "pinned SHA-256 for ${asset}"
+	else
+		bad "missing pinned SHA-256 for ${asset}"
+	fi
+done
+for asset in tree-sitter-macos-arm64.gz tree-sitter-macos-x64.gz tree-sitter-linux-x64.gz tree-sitter-linux-arm64.gz; do
+	pin="$(dots_nvim_expected_sha256 treesitter "${asset}")"
+	if [[ ${pin} =~ ^[0-9a-f]{64}$ ]]; then
+		ok "pinned SHA-256 for ${asset}"
+	else
+		bad "missing pinned SHA-256 for ${asset}"
+	fi
+done
+
 python3 - "${ROOT}/configs/nvim/runtime.toml" "${ROOT}/configs/nvim/lazy-lock.json" "${ROOT}/configs/nvim/lua/plugins/treesitter.lua" "${ROOT}/scripts/check.sh" <<'PY'
 import json, re, sys, tomllib
 from pathlib import Path

@@ -80,9 +80,47 @@ dots_nvim_asset() {
 	dots_nvim_asset_for "$1" "$(uname -s)" "$(uname -m)"
 }
 
+dots_nvim_sha256() {
+	local file="$1"
+	if command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "${file}" | awk '{print $1}'
+	elif command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "${file}" | awk '{print $1}'
+	else
+		echo "Error: shasum or sha256sum required" >&2
+		return 1
+	fi
+}
+
+dots_nvim_expected_sha256() {
+	local section="$1" asset="$2"
+	python3 - "${DIR}/configs/nvim/runtime.toml" "${section}" "${asset}" <<'PY'
+import sys, tomllib
+from pathlib import Path
+data = tomllib.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+section = data.get(sys.argv[2]) or {}
+print((section.get("sha256") or {}).get(sys.argv[3], ""))
+PY
+}
+
 dots_nvim_download() {
 	local url="$1" dest="$2"
-	curl --fail --silent --show-error --location --retry 2 --max-time 120 -o "${dest}" "${url}"
+	curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 2 --max-time 120 -o "${dest}" "${url}"
+}
+
+dots_nvim_verify_download() {
+	local section="$1" asset="$2" file="$3"
+	local expected actual
+	expected="$(dots_nvim_expected_sha256 "${section}" "${asset}")"
+	[[ -n ${expected} ]] || {
+		echo "Error: no pinned SHA-256 for ${asset}" >&2
+		return 1
+	}
+	actual="$(dots_nvim_sha256 "${file}")" || return 1
+	if [[ ${actual} != "${expected}" ]]; then
+		echo "Error: SHA-256 mismatch for ${asset}" >&2
+		return 1
+	fi
 }
 
 # Unpack the pinned official Neovim release into dest. Used by CI when the
@@ -95,6 +133,10 @@ dots_nvim_stage_release() {
 	url="https://github.com/neovim/neovim/releases/download/v${recommended}/${asset}"
 	tmp="$(mktemp -d "${TMPDIR:-/tmp}/dots-nvim-fetch.XXXXXX")"
 	if ! dots_nvim_download "${url}" "${tmp}/nvim.tar.gz"; then
+		rm -rf "${tmp}"
+		return 1
+	fi
+	if ! dots_nvim_verify_download nvim "${asset}" "${tmp}/nvim.tar.gz"; then
 		rm -rf "${tmp}"
 		return 1
 	fi
@@ -134,6 +176,10 @@ dots_nvim_ensure_binary() {
 	if ! dots_nvim_download "${url}" "${tmp}/nvim.tar.gz"; then
 		rm -rf "${tmp}"
 		echo "Error: failed to download ${url}" >&2
+		return 1
+	fi
+	if ! dots_nvim_verify_download nvim "${asset}" "${tmp}/nvim.tar.gz"; then
+		rm -rf "${tmp}"
 		return 1
 	fi
 	tar -xzf "${tmp}/nvim.tar.gz" -C "${tmp}" || {
@@ -188,6 +234,10 @@ dots_nvim_ensure_cli() {
 	if ! dots_nvim_download "${url}" "${tmp}/tree-sitter.gz"; then
 		rm -rf "${tmp}"
 		echo "Error: failed to download ${url}" >&2
+		return 1
+	fi
+	if ! dots_nvim_verify_download treesitter "${asset}" "${tmp}/tree-sitter.gz"; then
+		rm -rf "${tmp}"
 		return 1
 	fi
 	mkdir -p "${HOME}/.local/bin"
@@ -301,6 +351,17 @@ dots_deploy_nvim() {
 			:
 		else
 			echo "Replace ${dest}"
+			if [[ -z ${DOTS_LAST_BACKUP_ID:-} ]]; then
+				if declare -F dots_backup_create >/dev/null 2>&1; then
+					dots_backup_create --name pre-nvim --reason pre-nvim "${dest}" >/dev/null || {
+						echo "Error: Neovim replace requires a successful backup" >&2
+						return 1
+					}
+				else
+					echo "Error: Neovim replace requires DOTS_LAST_BACKUP_ID or backup helper" >&2
+					return 1
+				fi
+			fi
 			rm -rf "${dest}"
 		fi
 	elif [[ -L ${dest} ]]; then

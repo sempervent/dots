@@ -102,10 +102,12 @@ echo 'nvim-old' >"${HOME}/.config/nvim/init.lua"
 echo 'KEEPME' >"${HOME}/.config/keepme/important.txt"
 nid="$(dots_backup_create --name nested --reason test "${HOME}/.config/nvim" 2>/dev/null | tail -1)"
 echo 'nvim-new' >"${HOME}/.config/nvim/init.lua"
+echo 'post-snap-extra' >"${HOME}/.config/nvim/user-extra.lua"
 dots_backup_restore "${nid}" --yes >/dev/null
 grep -q 'nvim-old' "${HOME}/.config/nvim/init.lua" && ok "nested nvim restored" || bad "nested nvim restore"
 [[ -f "${HOME}/.config/keepme/important.txt" ]] && grep -q 'KEEPME' "${HOME}/.config/keepme/important.txt" &&
 	ok "sibling ~/.config/keepme preserved" || bad "sibling ~/.config wiped"
+[[ ! -f "${HOME}/.config/nvim/user-extra.lua" ]] && ok "captured directory extras removed" || bad "directory overlay left extras"
 
 echo "=== snapshot id path traversal rejection ==="
 evil_outside="${TMP}/evil-snap"

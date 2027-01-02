@@ -100,6 +100,7 @@ run scripts/tests/mactools_test.sh
 run scripts/tests/v171_creative_desktop_test.sh
 run scripts/tests/media_mactools_validate_test.sh
 run scripts/tests/backup_gate_test.sh
+run scripts/tests/securitas_remediation_test.sh
 run scripts/tests/package_state_test.sh
 run scripts/tests/component_discovery_test.sh
 run scripts/tests/workstation_groups_test.sh

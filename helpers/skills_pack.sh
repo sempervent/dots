@@ -227,6 +227,12 @@ _dots_skill_result_fail() {
 install_skill_from_source() {
 	local name="$1" source="$2" group="${3:-}" ref="${4:-}"
 	local node_constraint=">=22.20.0"
+	case "${name}" in
+	"" | *[!A-Za-z0-9._-]* | .* | *..*)
+		echo "ERROR: refusing unsafe skill name: ${name}" >&2
+		return 1
+		;;
+	esac
 	local hermes_link="${HOME}/.hermes/skills/${name}"
 	local need_install=1
 	local expose_hermes=0
