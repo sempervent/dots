@@ -170,6 +170,7 @@ See [Developer workflow and inspection](developer-workflow.md).
 ## Python
 
 See [Python](python.md) for uv, CPython 3.14, PATH order, and optional Pixi.
+See [Storage](storage.md) for read-only audits, preflight, and cleanup planning.
 
 ## Data / backup tooling
 

@@ -25,3 +25,7 @@ if [[ -f "${DOTS_DIR}/shell/paths.sh" ]]; then
   # shellcheck disable=SC1091
   source "${DOTS_DIR}/shell/paths.sh"
 fi
+if [[ -f "${DOTS_DIR}/shell/legacy_env.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${DOTS_DIR}/shell/legacy_env.sh"
+fi

@@ -46,7 +46,7 @@ elif command -v open >/dev/null 2>&1; then
 fi
 
 # Language conveniences
-alias python='python3'
+# python and python3 are real executables (uv CPython 3.14). Do not alias python.
 alias pip='pip3'
 
 # Editor: interactive aliases only (do not affect noninteractive scripts)

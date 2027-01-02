@@ -334,7 +334,7 @@ description = "Read-only inventory (no downloads)."
 
 [[commands]]
 name = "check"
-usage = "dots check [--profile NAME] | dots check fast|workflows|docs|all-local|act|release-notes|runtimes|security|containers|k8s|dev|data|geo|media|backup|network|hardware|infra"
+usage = "dots check [--profile NAME] | dots check fast|workflows|docs|all-local|act|release-notes|runtimes|security|containers|k8s|dev|data|geo|media|backup|network|hardware|infra|storage"
 category = "diagnostics"
 description = "Machine health plus local CI, docs, security, containers, k8s, data, geo, media, backup, network, hardware, and infra checks."
 mutating = false
@@ -477,6 +477,20 @@ description = "Concise keybinding table for this machine."
 [[commands.examples]]
 command = "dots shell startup"
 description = "Timed interactive shell startup samples."
+
+[[commands]]
+name = "storage"
+usage = "dots storage [audit|preflight|cleanup] [--json] [--dry-run] [--yes] [--path PATH]"
+category = "diagnostics"
+description = "Read-only storage audit, workload preflight, and explicit cleanup planning. Never installs recurring jobs."
+mutating = true
+related = ["check", "status", "help"]
+[[commands.examples]]
+command = "dots storage audit --json"
+description = "Machine-readable disk level and classified findings."
+[[commands.examples]]
+command = "dots storage cleanup --path ~/dev/project/target --dry-run"
+description = "Show a bounded cleanup plan without deleting."
 
 [[commands]]
 name = "completion"

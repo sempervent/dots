@@ -116,6 +116,42 @@ else
 	bad "interactive python3 did not use 3.14 shim: ${path_out}"
 fi
 
+order_out="$(
+	HOME="${TMP}/home" PATH="${TMP}/brew/bin:/usr/bin:/bin" VIRTUAL_ENV="" \
+		bash -c "source '${ROOT}/shell/paths.sh'; printf '%s\n' \"\$PATH\""
+)"
+local_idx="$(printf '%s\n' "${order_out}" | awk -F: -v p="${TMP}/home/.local/bin" '{for(i=1;i<=NF;i++) if($i==p){print i; exit}}')"
+brew_idx="$(printf '%s\n' "${order_out}" | awk -F: -v p="${TMP}/brew/bin" '{for(i=1;i<=NF;i++) if($i==p){print i; exit}}')"
+if [[ -n ${local_idx} && -n ${brew_idx} && ${local_idx} -lt ${brew_idx} ]]; then
+	ok "user ~/.local/bin precedes Homebrew"
+else
+	bad "PATH order did not put ~/.local/bin before Homebrew: ${order_out}"
+fi
+
+# The fixture PATH intentionally contains a literal tilde entry.
+# shellcheck disable=SC2088,SC2147
+repeat_out="$(
+	HOME="${TMP}/home" PATH="~/.dotnet/tools:${TMP}/brew/bin:${TMP}/brew/bin:/Library/TeX/texbin:${TMP}/home/.local/state/fnm_multishells/old_1/bin:/usr/bin:/bin" \
+		VIRTUAL_ENV="" FNM_MULTISHELL_PATH="${TMP}/home/.local/state/fnm_multishells/cur" \
+		bash -c "mkdir -p '${TMP}/home/.local/state/fnm_multishells/cur/bin'; source '${ROOT}/shell/paths.sh'; source '${ROOT}/shell/paths.sh'; printf '%s\n' \"\$PATH\""
+)"
+# shellcheck disable=SC2088
+if printf '%s\n' "${repeat_out}" | grep -q "${TMP}/home/.dotnet/tools" &&
+	! printf '%s\n' "${repeat_out}" | grep -q '~/.dotnet/tools' &&
+	! printf '%s\n' "${repeat_out}" | grep -q '/Library/TeX/texbin' &&
+	! printf '%s\n' "${repeat_out}" | grep -q 'fnm_multishells/old_1' &&
+	[[ $(printf '%s\n' "${repeat_out}" | tr ':' '\n' | grep -c "^${TMP}/brew/bin$") -eq 1 ]]; then
+	ok "repeated PATH rebuild expands tilde, drops stale TeX/fnm, and dedupes"
+else
+	bad "PATH sanitize failed: ${repeat_out}"
+fi
+
+if grep -q "alias python=" "${ROOT}/shell/aliases.sh" || grep -q 'alias python=' "${ROOT}/bash/aliases.sh"; then
+	bad "obsolete python alias remains"
+else
+	ok "obsolete python alias removed"
+fi
+
 venv_out="$(
 	HOME="${TMP}/home" PATH="${TMP}/venv/bin:${TMP}/brew/bin:/usr/bin:/bin" \
 		VIRTUAL_ENV="${TMP}/venv" \
@@ -137,6 +173,54 @@ if printf '%s\n' "${fnm_out}" | grep -q "${TMP}/home/.local/share/dots/python/bi
 	ok "fnm init keeps uv/DOTS 3.14 shim ahead of Homebrew python3"
 else
 	bad "fnm init hid the 3.14 shim: ${fnm_out}"
+fi
+
+zsh_path="$(
+	HOME="${TMP}/home" PATH="${TMP}/brew/bin:/usr/bin:/bin" VIRTUAL_ENV="" \
+		zsh -c "source '${ROOT}/shell/paths.sh'; source '${ROOT}/shell/paths.sh'; printf '%s\n' \"\$PATH\""
+)"
+if [[ $(printf '%s\n' "${zsh_path}" | tr ':' '\n' | grep -c "^${TMP}/brew/bin$") -eq 1 ]] &&
+	printf '%s\n' "${zsh_path}" | grep -q "${TMP}/home/.local/bin"; then
+	ok "Zsh PATH rebuild is idempotent"
+else
+	bad "Zsh PATH rebuild failed: ${zsh_path}"
+fi
+
+bash_login="$(
+	HOME="${TMP}/home" DOTS_DIR="${ROOT}" DOTS_GREETING=0 DOTS_AUTO_TMUX=0 \
+		PATH="${TMP}/brew/bin:/usr/bin:/bin" \
+		bash --noprofile --rcfile "${ROOT}/syms/bashrc" -ic 'command -v python3; python3; printf "%s\n" "$PATH"' 2>/dev/null | tail -n 5
+)"
+if printf '%s\n' "${bash_login}" | grep -q "${TMP}/home/.local/share/dots/python/bin/python3" &&
+	printf '%s\n' "${bash_login}" | grep -q '3.14.0-dots'; then
+	ok "interactive Bash rc resolves python3 to the 3.14 shim"
+else
+	bad "interactive Bash rc python3 unexpected: ${bash_login}"
+fi
+
+stale_out="$(
+	HOME="${TMP}/home" PATH="/usr/bin:/bin" \
+		CONDA_PREFIX="${TMP}/home/micromamba/envs/old" CONDA_DEFAULT_ENV=old \
+		MAMBA_ROOT_PREFIX="${TMP}/home/micromamba" \
+		bash -c "source '${ROOT}/shell/legacy_env.sh'; printf 'CONDA_PREFIX=%s\n' \"\${CONDA_PREFIX:-}\"; printf 'MAMBA_ROOT_PREFIX=%s\n' \"\${MAMBA_ROOT_PREFIX:-}\""
+)"
+if printf '%s\n' "${stale_out}" | grep -q '^CONDA_PREFIX=$' &&
+	printf '%s\n' "${stale_out}" | grep -q '^MAMBA_ROOT_PREFIX=$'; then
+	ok "stale Conda/Mamba variables are unset"
+else
+	bad "stale Conda/Mamba variables remained: ${stale_out}"
+fi
+
+pixi_out="$(
+	HOME="${TMP}/home" PATH="/usr/bin:/bin" \
+		PIXI_PROJECT_ROOT="${TMP}/pixi-proj" PIXI_ENVIRONMENT_NAME=default \
+		CONDA_PREFIX="${TMP}/pixi-proj/.pixi/envs/default" \
+		bash -c "mkdir -p '${TMP}/pixi-proj/.pixi/envs/default'; source '${ROOT}/shell/legacy_env.sh'; printf 'CONDA_PREFIX=%s\n' \"\${CONDA_PREFIX:-}\""
+)"
+if printf '%s\n' "${pixi_out}" | grep -q "${TMP}/pixi-proj/.pixi/envs/default"; then
+	ok "Pixi CONDA_PREFIX is preserved"
+else
+	bad "Pixi environment variables were cleared: ${pixi_out}"
 fi
 
 echo "=== user Python helper dry-run ==="
@@ -170,6 +254,13 @@ if bash "${ROOT}/scripts/puritas_migrate.sh" --uninstall-retired-tools >/dev/nul
 	bad "uninstall without --apply should fail"
 else
 	ok "uninstall retired tools requires --apply"
+fi
+mig_out2="$(HOME="${mig_home}" bash "${ROOT}/scripts/puritas_migrate.sh" --dry-run)"
+if printf '%s\n' "${mig_out2}" | grep -q "would back up ${mig_home}/.bash_profile" &&
+	grep -q 'mamba initialize' "${mig_home}/.bash_profile"; then
+	ok "migration dry-run is idempotent"
+else
+	bad "second migration dry-run mutated or missed rc block"
 fi
 
 echo "=== TeX compile acceptance ==="

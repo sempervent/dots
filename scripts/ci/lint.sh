@@ -46,6 +46,7 @@ SCRIPTS=(
 	helpers/openrig.sh
 	shell/runtime.sh
 	shell/fnm.sh
+	shell/legacy_env.sh
 	shell/exports.sh
 	scripts/pull_models.sh
 	scripts/profile_resolution_test.sh
@@ -93,6 +94,7 @@ SCRIPTS=(
 	scripts/tests/capability_truth_test.sh
 	scripts/puritas_migrate.sh
 	scripts/tests/puritas_test.sh
+	scripts/tests/storage_test.sh
 	scripts/mactools/export-configs.sh
 	scripts/mactools/import-configs.sh
 	scripts/mactools/docker-orbstack-audit.sh
@@ -124,7 +126,7 @@ shfmt -d -s \
 	helpers/backup.sh helpers/package_state.sh helpers/linux_distro.sh \
 	helpers/fnm.sh helpers/python_user.sh helpers/openrig.sh helpers/davinci_resolve.sh \
 	helpers/mactools.sh \
-	shell/runtime.sh shell/fnm.sh \
+	shell/runtime.sh shell/fnm.sh shell/legacy_env.sh \
 	scripts/ci/media_validate.sh \
 	scripts/tests/v171_creative_desktop_test.sh \
 	scripts/pull_models.sh \

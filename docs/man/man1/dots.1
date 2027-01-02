@@ -70,7 +70,7 @@ Inspect, edit via sparse overlays, switch, or apply profiles.
 .B dots models [discover|pull|…]
 Local model plan, discovery, and pull workflows.
 .TP
-.B dots check [\-\-profile NAME] | dots check fast|workflows|docs|all\-local|act|release\-notes|runtimes|security|containers|k8s|dev|data|geo|media|backup|network|hardware|infra
+.B dots check [\-\-profile NAME] | dots check fast|workflows|docs|all\-local|act|release\-notes|runtimes|security|containers|k8s|dev|data|geo|media|backup|network|hardware|infra|storage
 Machine health plus local CI, docs, security, containers, k8s, data, geo,
 media, backup, network, hardware, and infra checks.
 .TP
@@ -82,6 +82,10 @@ Interactive Textual help (dots\-help) for this machine.
 .TP
 .B dots shell [status|keys|startup]
 Inspect shell, prompt, and keybinding ownership.
+.TP
+.B dots storage [audit|preflight|cleanup] [\-\-json] [\-\-dry\-run] [\-\-yes] [\-\-path PATH]
+Read\-only storage audit, workload preflight, and explicit cleanup planning.
+Never installs recurring jobs.
 .TP
 .B dots completion [status|paths]
 DOTS CLI completion and fzf\-tab diagnostics.

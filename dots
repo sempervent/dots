@@ -1700,6 +1700,15 @@ EOF
 	esac
 }
 
+dots_cmd_storage() {
+	local py
+	py="$(command -v python3)"
+	if declare -F dots_find_python311 >/dev/null 2>&1; then
+		py="$(dots_find_python311 2>/dev/null || command -v python3)"
+	fi
+	"${py}" "${DIR}/helpers/storage.py" --repo "${DIR}" "$@"
+}
+
 dots_cmd_check() {
 	# Local CI modes (Phase 1) — distinct from machine health check below.
 	case "${1:-}" in
@@ -1776,6 +1785,11 @@ dots_cmd_check() {
 		shift || true
 		exec "${DIR}/scripts/ci/infra_validate.sh" "${sub}" "$@"
 		;;
+	storage)
+		shift || true
+		dots_cmd_storage audit "$@"
+		return $?
+		;;
 	-h | --help)
 		cat <<'EOF'
 Usage:
@@ -1806,6 +1820,12 @@ Usage:
                                        Hardware tooling (no SMART/fio/serial I/O)
   ./dots check infra [status|gate|examples]
                                        IaC tooling (no init/apply/login/build/API)
+  ./dots check storage                 Read-only storage audit
+  ./dots storage audit [--json]        Read-only storage audit
+  ./dots storage preflight [--require-gib N]
+                                       Fail when free space is below the policy
+  ./dots storage cleanup --path PATH [--dry-run|--yes]
+                                       Cleanup plan; default refuses to delete
 
 Local validators require package group `dev` (e.g. ./setup.sh --profile work).
 Docs publishing CLIs require package group `docs`. Domain checks require their
@@ -2534,6 +2554,10 @@ models)
 check)
 	shift || true
 	dots_cmd_check "$@"
+	;;
+storage)
+	shift || true
+	dots_cmd_storage "$@"
 	;;
 update)
 	shift || true

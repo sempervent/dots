@@ -33,8 +33,8 @@ _dots_prompt_venv_segment() {
 	local name=""
 	if [ -n "${VIRTUAL_ENV:-}" ]; then
 		name="$(basename "${VIRTUAL_ENV}")"
-	elif [ -n "${CONDA_DEFAULT_ENV:-}" ] && [ "${CONDA_DEFAULT_ENV}" != "base" ]; then
-		name="${CONDA_DEFAULT_ENV}"
+	elif [ -n "${PIXI_ENVIRONMENT_NAME:-}" ]; then
+		name="${PIXI_ENVIRONMENT_NAME}"
 	fi
 	if [ -n "${name}" ]; then
 		printf '%s' "─┤${DGRAY}${name}${NC}│"

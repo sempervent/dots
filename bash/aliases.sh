@@ -19,7 +19,6 @@ if [ -x "$(command -v chromium)" ]; then
   alias gmail="chromium --app=https://mail.google.com"
 fi
 alias reboot="sudo shutdown -r now"
-alias python="python3"
 alias tmux='TERM=xterm-256color tmux'
 alias dco='docker-compose'
 alias de='docker exec -it'
