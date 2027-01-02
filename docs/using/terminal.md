@@ -77,6 +77,11 @@ tmux -f "${DOTS_DIR:-$HOME/dots}/syms/tmux.plugin-free.conf" new-session
 Passthrough remains off unless `~/.config/dots/tmux-passthrough` exists.
 Reload with prefix `r`. Full redraw is prefix `R`.
 
+The plugin profile loads Catppuccin once, assigns `status-right`, then re-runs
+battery and continuum so those interpolations are not overwritten.
+`tmux-continuum` skips automatic save interpolation when another tmux server is
+already running.
+
 T8 on the corrected configuration must keep `terminal-features` stable across
 repeated `source-file` loads. `source-file` alone does not prove that already
 attached clients renegotiated capabilities; start a fresh client when that
