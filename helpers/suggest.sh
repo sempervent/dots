@@ -109,7 +109,7 @@ for c in data.get("commands") or []:
 PY
 	fi
 	printf '%s\n' setup status components lsp ai packages backup backups restore \
-		profile models check update help shell completion
+		profile models check update help shell terminal completion
 }
 
 dots_suggest_known_components() {

@@ -39,6 +39,10 @@ SCRIPTS=(
 	helpers/nvim.sh
 	helpers/cask_apps.sh
 	helpers/backup.sh
+	helpers/terminal.sh
+	scripts/tests/terminal_diagnostics_test.sh
+	scripts/tests/terminal_harness_test.sh
+	scripts/tests/tmux_config_test.sh
 	helpers/mactools.sh
 	helpers/package_state.sh
 	helpers/linux_distro.sh
@@ -125,7 +129,7 @@ shfmt -d -s \
 	helpers/hardware.sh helpers/models.sh helpers/model_providers.sh \
 	helpers/ui.sh helpers/state.sh helpers/profile_edit.sh helpers/wizard.sh helpers/cask_apps.sh \
 	helpers/lsp.sh helpers/nvim.sh \
-	helpers/backup.sh helpers/package_state.sh helpers/linux_distro.sh \
+	helpers/backup.sh helpers/terminal.sh helpers/package_state.sh helpers/linux_distro.sh \
 	helpers/fnm.sh helpers/python_user.sh helpers/openrig.sh helpers/davinci_resolve.sh \
 	helpers/mactools.sh \
 	shell/runtime.sh shell/fnm.sh shell/legacy_env.sh \
